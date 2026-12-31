@@ -484,6 +484,7 @@ class _InfoPageState extends State<InfoPage>
     final showWindowButton = DesktopWindowConfig.showWindowButton;
     final topOffset = Platform.isMacOS && showWindowButton ? 22.0 : 0.0;
     return Scaffold(
+      backgroundColor: const Color(0xFF161210),
       body: NestedScrollView(
         headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
           return <Widget>[
@@ -628,7 +629,7 @@ class _InfoHeaderBackground extends StatelessWidget {
   static const double _blurSigma = 0.0;
   static const double _opacity = 1.0;
   static const double _edgeBleed = 32.0;
-  static const double _bottomFeatherHeight = 48.0;
+  static const double _bottomFeatherHeight = 260.0;
 
   final String imageUrl;
 
@@ -673,7 +674,7 @@ class _InfoHeaderBackground extends StatelessWidget {
                     child: Transform.scale(
                       scale: 1 / _downsample,
                       alignment: Alignment.topCenter,
-                      filterQuality: FilterQuality.low,
+                      filterQuality: FilterQuality.medium,
                       child: SizedBox(
                         width: rasterWidth,
                         height: rasterHeight,
@@ -688,7 +689,7 @@ class _InfoHeaderBackground extends StatelessWidget {
                             height: rasterHeight,
                             fadeInDuration: Duration.zero,
                             fadeOutDuration: Duration.zero,
-                            filterQuality: FilterQuality.low,
+                            filterQuality: FilterQuality.medium,
                             color: Colors.white.withValues(alpha: _opacity),
                             colorBlendMode: BlendMode.modulate,
                           ),
@@ -710,10 +711,10 @@ class _InfoHeaderBackground extends StatelessWidget {
                       end: Alignment.bottomCenter,
                       colors: [
                         backgroundColor.withValues(alpha: 0),
-                        backgroundColor.withValues(alpha: 0.55),
+                        backgroundColor.withValues(alpha: 0.72),
                         backgroundColor,
                       ],
-                      stops: const [0, 0.72, 1],
+                      stops: const [0, 0.55, 1],
                     ),
                   ),
                 ),

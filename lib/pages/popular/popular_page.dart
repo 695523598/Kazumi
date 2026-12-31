@@ -95,6 +95,7 @@ class _PopularPageState extends State<PopularPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFF161210),
       body: Stack(
         children: [
           CustomScrollView(
@@ -137,7 +138,9 @@ class _PopularPageState extends State<PopularPage> {
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                   child: Text(popularController.currentTag,
                       style: const TextStyle(
-                          fontSize: 24, fontWeight: FontWeight.w800)),
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white)),
                 ),
               ),
               SliverPadding(
@@ -329,7 +332,7 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     // 星影沉浸大海报：全宽全屏感，艺术字+小评分标+简介+圆点压在海报下部
-    final height = (size.height * 0.72).clamp(480.0, 780.0);
+    final height = (size.height * 0.82).clamp(540.0, 860.0);
     return SizedBox(
       height: height,
       child: Stack(
@@ -344,10 +347,19 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  NetworkImgLayer(
-                    src: item.images['large'] ?? '',
-                    width: size.width,
-                    height: height,
+                  // 星影沉浸式：海报慢推近（Ken Burns）
+                  TweenAnimationBuilder<double>(
+                    key: ValueKey('hero-kenburns-$i-${item.id}'),
+                    tween: Tween(begin: 1.0, end: 1.13),
+                    duration: const Duration(seconds: 5),
+                    curve: Curves.easeOut,
+                    builder: (context, scale, child) =>
+                        Transform.scale(scale: scale, child: child),
+                    child: NetworkImgLayer(
+                      src: item.images['large'] ?? '',
+                      width: size.width,
+                      height: height,
+                    ),
                   ),
                   const DecoratedBox(
                     decoration: BoxDecoration(
@@ -357,10 +369,10 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
                         colors: [
                           Colors.black54,
                           Colors.transparent,
-                          Colors.transparent,
-                          Colors.black87,
+                          Color(0x66161210),
+                          Color(0xFF161210),
                         ],
-                        stops: [0.0, 0.28, 0.52, 1.0],
+                        stops: [0.0, 0.30, 0.68, 1.0],
                       ),
                     ),
                   ),
@@ -542,11 +554,14 @@ class _CategoryRow extends StatelessWidget {
                 Expanded(
                   child: Text(title,
                       style: const TextStyle(
-                          fontSize: 20, fontWeight: FontWeight.w800)),
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white)),
                 ),
                 IconButton(
                   onPressed: onMore,
-                  icon: const Icon(Icons.chevron_right_rounded, size: 26),
+                  icon: const Icon(Icons.chevron_right_rounded,
+                      size: 26, color: Colors.white70),
                 ),
               ],
             ),
@@ -626,15 +641,16 @@ class _BigAnimeCard extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                  fontSize: 17, fontWeight: FontWeight.w600, height: 1.25)),
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
+                  color: Colors.white)),
           const SizedBox(height: 3),
           Text(
             item.airDate,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurfaceVariant),
+            style: const TextStyle(fontSize: 12, color: Colors.white60),
           ),
         ],
       ),
