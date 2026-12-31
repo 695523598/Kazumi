@@ -79,6 +79,10 @@ class _PopularPageState extends State<PopularPage> {
             if (list.isEmpty) return const SizedBox.shrink();
             return _HeroPosterCarousel(items: list.take(6).toList());
           })),
+          SliverToBoxAdapter(child: Observer(builder: (_) => _CategoryGroups(
+            currentTag: popularController.currentTag,
+            onSelect: _selectTag,
+          ))),
           SliverToBoxAdapter(
             child: Observer(
               builder: (_) => AnimatedOpacity(
@@ -448,6 +452,60 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
                 ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 全部分类分组（照星影全部分类：分组标题 + 分类胶囊，点选切换）
+class _CategoryGroups extends StatelessWidget {
+  const _CategoryGroups({required this.currentTag, required this.onSelect});
+  final String currentTag;
+  final ValueChanged<String> onSelect;
+
+  static const _groups = <String, List<String>>{
+    '全部': [''],
+    '剧情': ['日常', '校园', '恋爱', '治愈'],
+    '冒险': ['奇幻', '热血', '异世界', '机战'],
+    '轻松': ['搞笑', '偶像', '百合', '后宫'],
+    '其他': ['原创', '悬疑', '轻改'],
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('全部分类',
+              style: theme.textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          for (final entry in _groups.entries) ...[
+            Text(entry.key,
+                style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final tag in entry.value)
+                  ChoiceChip(
+                    label: Text(tag.isEmpty ? '热门番组' : tag),
+                    selected: tag == currentTag,
+                    onSelected: (_) => onSelect(tag),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+          ],
         ],
       ),
     );
