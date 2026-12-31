@@ -51,8 +51,17 @@ android {
         targetSdkVersion flutter.targetSdkVersion
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
-        ndk {
-            abiFilters "arm64-v8a"
+    }
+
+    // Only arm64-v8a. Use splits (not ndk.abiFilters): AGP forbids
+    // abiFilters together with ABI splits, and CI builds with
+    // --split-per-abi, which enables splits.
+    splits {
+        abi {
+            enable true
+            reset()
+            include "arm64-v8a"
+            universalApk false
         }
     }
 
