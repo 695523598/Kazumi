@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:flutter/services.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
@@ -26,6 +27,19 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
   /// The shell sits at the bottom of the root stack and stays mounted while
   /// other pages cover it, so it publishes that state for its subtree.
   bool _isCovered = false;
+
+  /// 星影式底部导航：上滑隐藏、下滑出现。
+  bool _navVisible = true;
+
+  bool _handleScroll(ScrollNotification notification) {
+    if (notification is UserScrollNotification) {
+      final visible = notification.direction != ScrollDirection.reverse;
+      if (visible != _navVisible && mounted) {
+        setState(() => _navVisible = visible);
+      }
+    }
+    return false;
+  }
 
   @override
   void didUpdateWidget(covariant ScaffoldMenu oldWidget) {
@@ -121,10 +135,13 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
   }
 
   Widget _outlet(BuildContext context, {BorderRadius? borderRadius}) {
-    Widget child = NotificationListener<NavigationNotification>(
-      // A non-poppable outlet must not override the shell's PopScope state.
-      onNotification: (notification) => !notification.canHandlePop,
-      child: RouterOutlet(key: _outletKey),
+    Widget child = NotificationListener<ScrollNotification>(
+      onNotification: _handleScroll,
+      child: NotificationListener<NavigationNotification>(
+        // A non-poppable outlet must not override the shell's PopScope state.
+        onNotification: (notification) => !notification.canHandlePop,
+        child: RouterOutlet(key: _outletKey),
+      ),
     );
     if (borderRadius != null) {
       final scrolledColor = Theme.of(context).colorScheme.surfaceContainer;
@@ -145,51 +162,133 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
   }
 
   Widget _bottomMenu(BuildContext context, int selectedIndex) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      extendBody: true,
-      body: _outlet(context),
-      bottomNavigationBar: ClipRect(
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final glass = (dark ? const Color(0xFF1C1C1E) : Colors.white)
+        .withValues(alpha: 0.72);
+    final borderColor =
+        dark ? const Color(0xFF38383A) : const Color(0xFFD1D1D6);
+    const items = <(IconData, IconData, String)>[
+      (CupertinoIcons.house, CupertinoIcons.house_fill, '推荐'),
+      (CupertinoIcons.calendar, CupertinoIcons.calendar, '时间表'),
+      (CupertinoIcons.heart, CupertinoIcons.heart_fill, '追番'),
+      (CupertinoIcons.person, CupertinoIcons.person_fill, '我的'),
+    ];
+    Widget glassBox({required Widget child, required double radius}) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: (dark ? const Color(0xFF1C1C1E) : Colors.white)
-                  .withValues(alpha: 0.72),
-              border: Border(
-                top: BorderSide(
-                  color: dark
-                      ? const Color(0xFF38383A)
-                      : const Color(0xFFD1D1D6),
-                  width: 0.5,
-                ),
-              ),
+              color: glass,
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: borderColor, width: 0.5),
             ),
-            child: NavigationBar(
-        destinations: const <Widget>[
-          NavigationDestination(
-            selectedIcon: Icon(CupertinoIcons.house_fill),
-            icon: Icon(CupertinoIcons.house),
-            label: '推荐',
+            child: child,
           ),
-          NavigationDestination(
-            selectedIcon: Icon(CupertinoIcons.calendar),
-            icon: Icon(CupertinoIcons.calendar),
-            label: '时间表',
-          ),
-          NavigationDestination(
-            selectedIcon: Icon(CupertinoIcons.heart_fill),
-            icon: Icon(CupertinoIcons.heart),
-            label: '追番',
-          ),
-          NavigationDestination(
-            selectedIcon: Icon(CupertinoIcons.person_fill),
-            icon: Icon(CupertinoIcons.person),
-            label: '我的',
-          ),
-        ],
-              selectedIndex: selectedIndex,
-              onDestinationSelected: _selectDestination,
+        ),
+      );
+    }
+
+    return Scaffold(
+      extendBody: true,
+      body: _outlet(context),
+      bottomNavigationBar: AnimatedSlide(
+        offset: _navVisible ? Offset.zero : const Offset(0, 1.6),
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
+        child: AnimatedOpacity(
+          opacity: _navVisible ? 1 : 0,
+          duration: const Duration(milliseconds: 200),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Row(
+                children: [
+                  // 星影式主导航胶囊：四格，选中项主色胶囊高亮
+                  Expanded(
+                    child: glassBox(
+                      radius: 28,
+                      child: SizedBox(
+                        height: 64,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < items.length; i++)
+                              Expanded(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(28),
+                                  onTap: () => _selectDestination(i),
+                                  child: AnimatedContainer(
+                                    duration:
+                                        const Duration(milliseconds: 220),
+                                    margin: const EdgeInsets.all(6),
+                                    decoration: BoxDecoration(
+                                      color: i == selectedIndex
+                                          ? theme.colorScheme.primary
+                                              .withValues(alpha: 0.16)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(22),
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          i == selectedIndex
+                                              ? items[i].$2
+                                              : items[i].$1,
+                                          size: 22,
+                                          color: i == selectedIndex
+                                              ? theme.colorScheme.primary
+                                              : theme
+                                                  .colorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          items[i].$3,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: i == selectedIndex
+                                                ? FontWeight.w600
+                                                : FontWeight.normal,
+                                            color: i == selectedIndex
+                                                ? theme.colorScheme.primary
+                                                : theme.colorScheme
+                                                    .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  // 星影式右侧独立圆形搜索钮
+                  glassBox(
+                    radius: 32,
+                    child: SizedBox(
+                      width: 64,
+                      height: 64,
+                      child: IconButton(
+                        tooltip: '搜索',
+                        onPressed: () => context.pushNamed('/search/'),
+                        icon: Icon(
+                          CupertinoIcons.search,
+                          size: 24,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

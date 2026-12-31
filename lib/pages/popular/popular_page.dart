@@ -198,51 +198,119 @@ class _PopularPageState extends State<PopularPage> {
               final t = ((constraints.maxHeight - toolbarHeight) /
                       (expandedHeight - toolbarHeight))
                   .clamp(0.0, 1.0);
+              final capsuleColor = theme.colorScheme.surfaceContainerHighest
+                  .withValues(alpha: 0.85);
+              final capsuleBorder = theme.colorScheme.outlineVariant
+                  .withValues(alpha: 0.6);
               return Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
                   padding: const EdgeInsets.only(
-                      left: 16, top: 8, bottom: 8, right: 60),
+                      left: 12, top: 8, bottom: 8, right: 56),
                   child: SizedBox(
-                    height: 48,
-                    child: Observer(
-                      builder: (_) {
-                        final bool isTrend = popularController.currentTag == '';
-                        return KazumiMenuButton(
-                          animated: true,
-                          style: const MenuStyle(
-                            maximumSize: WidgetStatePropertyAll(Size(240, 350)),
-                          ),
-                          menuChildren: [
-                            for (final tag in ['', ...defaultAnimeTags])
-                              KazumiMenuItem(
-                                label: tag.isEmpty ? '热门番组' : tag,
-                                selected: tag == popularController.currentTag,
-                                onPressed: () => _selectTag(tag),
+                    height: 42,
+                    child: Row(
+                      children: [
+                        // 源胶囊：当前分类/热门番组，点开切换（星影源胶囊式）
+                        Observer(
+                          builder: (_) {
+                            final bool isTrend =
+                                popularController.currentTag == '';
+                            return KazumiMenuButton(
+                              animated: true,
+                              style: const MenuStyle(
+                                maximumSize:
+                                    WidgetStatePropertyAll(Size(240, 350)),
                               ),
-                          ],
-                          builder: (context, toggle) => InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: toggle,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  isTrend ? '热门番组' : popularController.currentTag,
-                                  textScaler: MediaQuery.textScalerOf(context)
-                                      .clamp(maxScaleFactor: 1.34),
-                                  style: theme.textTheme.headlineMedium!.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: lerpDouble(24, 28, t),
+                              menuChildren: [
+                                for (final tag in ['', ...defaultAnimeTags])
+                                  KazumiMenuItem(
+                                    label: tag.isEmpty ? '热门番组' : tag,
+                                    selected:
+                                        tag == popularController.currentTag,
+                                    onPressed: () => _selectTag(tag),
+                                  ),
+                              ],
+                              builder: (context, toggle) => InkWell(
+                                borderRadius: BorderRadius.circular(21),
+                                onTap: toggle,
+                                child: Container(
+                                  height: 42,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14),
+                                  decoration: BoxDecoration(
+                                    color: capsuleColor,
+                                    borderRadius: BorderRadius.circular(21),
+                                    border: Border.all(color: capsuleBorder),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.layers_rounded,
+                                          size: 18,
+                                          color: theme.colorScheme.primary),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        isTrend
+                                            ? '热门番组'
+                                            : popularController.currentTag,
+                                        textScaler: MediaQuery.textScalerOf(
+                                                context)
+                                            .clamp(maxScaleFactor: 1.2),
+                                        style: TextStyle(
+                                          fontSize: lerpDouble(15, 16, t),
+                                          fontWeight: FontWeight.w600,
+                                          color: theme.colorScheme.onSurface,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Icon(Icons.expand_more_rounded,
+                                          size: 18,
+                                          color: theme
+                                              .colorScheme.onSurfaceVariant),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                const Icon(Icons.expand_more_rounded),
-                              ],
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(width: 10),
+                        // 搜索胶囊：点进搜索页（星影搜索式）
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(21),
+                            onTap: () => context.pushNamed('/search/'),
+                            child: Container(
+                              height: 42,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 14),
+                              decoration: BoxDecoration(
+                                color: capsuleColor,
+                                borderRadius: BorderRadius.circular(21),
+                                border: Border.all(color: capsuleBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.search_rounded,
+                                      size: 19,
+                                      color:
+                                          theme.colorScheme.onSurfaceVariant),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '搜索番剧',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      color:
+                                          theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        );
-                      },
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -256,12 +324,6 @@ class _PopularPageState extends State<PopularPage> {
 
   List<Widget> buildActions() {
     return <Widget>[
-      if (MediaQuery.of(context).orientation == Orientation.portrait)
-        IconButton(
-          tooltip: '搜索',
-          onPressed: () => context.pushNamed('/search/'),
-          icon: const Icon(Icons.search),
-        ),
       IconButton(
         tooltip: '历史记录',
         onPressed: () => context.pushNamed('/settings/history/'),
