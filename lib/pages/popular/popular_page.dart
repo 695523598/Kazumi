@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/widget/bangumi_mirror_error_widget.dart';
@@ -98,6 +99,17 @@ class _PopularPageState extends State<PopularPage> {
       backgroundColor: const Color(0xFF161210),
       body: Stack(
         children: [
+          // 双层氛围背景第一层：当前海报放大模糊铺满整页
+          Positioned.fill(
+            child: Observer(builder: (_) {
+              final list = popularController.currentTag == ''
+                  ? popularController.trendList
+                  : popularController.bangumiList;
+              final src =
+                  list.isEmpty ? '' : (list.first.images['large'] ?? '');
+              return _DoubleAmbientBackground(src: src);
+            }),
+          ),
           CustomScrollView(
             controller: scrollController,
             slivers: [
@@ -232,13 +244,13 @@ class _PopularPageState extends State<PopularPage> {
             ),
             const Spacer(),
             IconButton(
-              tooltip: '历史记录',
-              onPressed: () => context.pushNamed('/settings/history/'),
+              tooltip: '设置',
+              onPressed: () => context.pushNamed('/settings/'),
               style: IconButton.styleFrom(
                 backgroundColor: Colors.black.withValues(alpha: 0.35),
                 foregroundColor: Colors.white,
               ),
-              icon: const Icon(Icons.more_vert_rounded),
+              icon: const Icon(Icons.settings_rounded),
             ),
           ],
         ),
@@ -369,10 +381,29 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
                         colors: [
                           Colors.black54,
                           Colors.transparent,
-                          Color(0x66161210),
-                          Color(0xFF161210),
+                          Color(0x80161210),
+                          Color(0xE6161210),
                         ],
                         stops: [0.0, 0.30, 0.68, 1.0],
+                      ),
+                    ),
+                  ),
+                  // 双层氛围背景第二层：粉蓝光晕压在海报上
+                  const Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            center: Alignment(-0.7, -0.6),
+                            radius: 1.1,
+                            colors: [
+                              Color(0x33FF8FAB),
+                              Color(0x1A64B5F6),
+                              Colors.transparent,
+                            ],
+                            stops: [0.0, 0.55, 1.0],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -654,6 +685,67 @@ class _BigAnimeCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 双层氛围背景：海报放大模糊层 + 深色渐变/光晕层，整页铺底
+class _DoubleAmbientBackground extends StatelessWidget {
+  const _DoubleAmbientBackground({required this.src});
+  final String src;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Color(0xFF161210)),
+        if (src.isNotEmpty)
+          RepaintBoundary(
+            child: Transform.scale(
+              scale: 1.35,
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 36, sigmaY: 36),
+                child: NetworkImgLayer(
+                  src: src,
+                  width: size.width,
+                  height: size.height,
+                  color: Colors.white.withValues(alpha: 0.5),
+                  colorBlendMode: BlendMode.modulate,
+                ),
+              ),
+            ),
+          ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0x66161210),
+                Color(0xB3161210),
+                Color(0xF2161210),
+              ],
+              stops: [0.0, 0.45, 1.0],
+            ),
+          ),
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0.8, -0.7),
+              radius: 1.2,
+              colors: [
+                Color(0x26FF8FAB),
+                Color(0x1464B5F6),
+                Colors.transparent,
+              ],
+              stops: [0.0, 0.5, 1.0],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

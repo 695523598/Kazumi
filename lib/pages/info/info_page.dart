@@ -656,6 +656,26 @@ class _InfoHeaderBackground extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              // 双层氛围背景第一层：海报放大模糊铺底
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: Transform.scale(
+                    scale: 1.35,
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(sigmaX: 34, sigmaY: 34),
+                      child: NetworkImgLayer(
+                        src: imageUrl,
+                        width: width,
+                        height: height,
+                        fadeInDuration: Duration.zero,
+                        fadeOutDuration: Duration.zero,
+                        color: Colors.white.withValues(alpha: 0.55),
+                        colorBlendMode: BlendMode.modulate,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               ShaderMask(
                 shaderCallback: (bounds) {
                   return const LinearGradient(
@@ -694,6 +714,25 @@ class _InfoHeaderBackground extends StatelessWidget {
                             colorBlendMode: BlendMode.modulate,
                           ),
                         ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // 双层氛围背景第二层：粉蓝光晕
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: Alignment(-0.7, -0.6),
+                        radius: 1.1,
+                        colors: [
+                          Color(0x2EFF8FAB),
+                          Color(0x1764B5F6),
+                          Colors.transparent,
+                        ],
+                        stops: [0.0, 0.55, 1.0],
                       ),
                     ),
                   ),
