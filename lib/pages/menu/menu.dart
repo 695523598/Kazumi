@@ -79,6 +79,11 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
 
   void _selectDestination(int index) {
     _lastExitPromptAt = null;
+    // 点「我的」直接进设置
+    if (index == 3) {
+      context.pushNamed('/settings/');
+      return;
+    }
     if (index == _selectedIndex) {
       return;
     }
