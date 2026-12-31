@@ -11,7 +11,6 @@ class UpdateSettingsPage extends StatefulWidget {
 }
 
 class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
-  bool _autoUpdate = GStorage.getSetting(SettingsKeys.autoUpdate);
   bool _pluginUpdate =
       GStorage.getSetting(SettingsKeys.checkPluginUpdateOnStartup);
 
@@ -20,14 +19,7 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
       SettingsListPage(title: '更新', sections: [
         SettingsSection(
           tiles: [
-            SettingsTile.switchTile(
-              title: const Text('启动时检查应用更新'),
-              initialValue: _autoUpdate,
-              onToggle: (value) {
-                setState(() => _autoUpdate = value ?? !_autoUpdate);
-                GStorage.putSetting(SettingsKeys.autoUpdate, _autoUpdate);
-              },
-            ),
+            // 星漫永久关闭应用更新提示，不再提供开关。
             SettingsTile.switchTile(
               title: const Text('启动时检查规则更新'),
               initialValue: _pluginUpdate,

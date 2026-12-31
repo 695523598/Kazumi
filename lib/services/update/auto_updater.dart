@@ -118,6 +118,11 @@ class AutoUpdater {
 
   AutoUpdater._internal();
 
+  /// 星漫永久关闭应用更新提示：不再查询上游 Kazumi 的最新版
+  /// （星漫版本号 1.0.0 起与上游 2.5.2 不是同一套，查了必弹更新）。
+  /// 写死关闭，设置里的开关也开不回来。
+  static final bool _updatePromptsEnabled = false;
+
   final DownloadHttpClient _downloadClient = DownloadHttpClient.instance;
 
   List<InstallationType> _detectAvailableInstallationTypes() {
@@ -136,6 +141,7 @@ class AutoUpdater {
   }
 
   Future<UpdateInfo?> checkForUpdates() async {
+    if (!_updatePromptsEnabled) return null;
     try {
       final data = await _latestRelease();
 
@@ -178,6 +184,7 @@ class AutoUpdater {
   }
 
   Future<void> autoCheckForUpdates() async {
+    if (!_updatePromptsEnabled) return;
     final autoUpdate = GStorage.getSetting(SettingsKeys.autoUpdate);
     if (!autoUpdate) return;
 
@@ -192,6 +199,10 @@ class AutoUpdater {
   }
 
   Future<void> manualCheckForUpdates() async {
+    if (!_updatePromptsEnabled) {
+      KazumiDialog.showToast(message: '星漫更新提示已关闭');
+      return;
+    }
     try {
       final updateInfo = await checkForUpdates();
       if (updateInfo != null) {
