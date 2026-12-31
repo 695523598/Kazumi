@@ -53,15 +53,20 @@ android {
         versionName flutterVersionName
     }
 
-    // Only arm64-v8a. Use splits (not ndk.abiFilters): AGP forbids
-    // abiFilters together with ABI splits, and CI builds with
-    // --split-per-abi, which enables splits.
+    // CI builds with `flutter build apk --split-per-abi` and ships only
+    // app-arm64-v8a-release.apk, so the delivered package is arm64-v8a only.
+    // Do NOT reset()/include only "arm64-v8a" here: the Flutter tool expects
+    // an APK for every default target platform (armeabi-v7a/arm64-v8a/x86_64)
+    // and fails to find the APKs when the other splits are missing.
+    // ndk.abiFilters must not be set either: AGP forbids abiFilters together
+    // with ABI splits, which --split-per-abi enables. Keep all splits plus
+    // the universal APK; the workflow copies only the arm64-v8a APK out.
     splits {
         abi {
             enable true
             reset()
-            include "arm64-v8a"
-            universalApk false
+            include "armeabi-v7a", "arm64-v8a", "x86_64"
+            universalApk true
         }
     }
 
