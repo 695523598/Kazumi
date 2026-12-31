@@ -175,7 +175,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
         dark ? const Color(0xFF38383A) : const Color(0xFFD1D1D6);
     const items = <(IconData, IconData, String)>[
       (CupertinoIcons.house, CupertinoIcons.house_fill, '推荐'),
-      (CupertinoIcons.calendar, CupertinoIcons.calendar, '时间表'),
+      (Icons.emoji_events_outlined, Icons.emoji_events, '排行榜'),
       (CupertinoIcons.heart, CupertinoIcons.heart_fill, '追番'),
       (CupertinoIcons.person, CupertinoIcons.person_fill, '我的'),
     ];
@@ -328,9 +328,9 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                   label: Text('推荐'),
                 ),
                 NavigationRailDestination(
-                  selectedIcon: Icon(Icons.timeline),
-                  icon: Icon(Icons.timeline_outlined),
-                  label: Text('时间表'),
+                  selectedIcon: Icon(Icons.emoji_events),
+                  icon: Icon(Icons.emoji_events_outlined),
+                  label: Text('排行榜'),
                 ),
                 NavigationRailDestination(
                   selectedIcon: Icon(Icons.favorite),
