@@ -535,7 +535,7 @@ class _InfoPageState extends State<InfoPage>
                 stretch: true,
                 centerTitle: false,
                 expandedHeight:
-                    580 + kTextTabBarHeight + kToolbarHeight + topOffset,
+                    620 + kTextTabBarHeight + kToolbarHeight + topOffset,
                 collapsedHeight: kTextTabBarHeight +
                     kToolbarHeight +
                     MediaQuery.paddingOf(context).top +
