@@ -335,6 +335,137 @@ class _InfoPageState extends State<InfoPage>
     );
   }
 
+
+  String get _playerLabel {
+    final ha = GStorage.getSetting<bool>(SettingsKeys.hAenable);
+    final decoder = GStorage.getSetting<String>(SettingsKeys.hardwareDecoder);
+    final renderer =
+        GStorage.getSetting<String>(SettingsKeys.androidVideoRenderer);
+    if (!ha) return '软解 · $renderer';
+    return '$decoder · $renderer';
+  }
+
+  void _showPlayerSelector() {
+    showAdaptiveBottomSheet<void>(
+      context: context,
+      maxHeightFactor: 0.88,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final ha = GStorage.getSetting<bool>(SettingsKeys.hAenable);
+            final decoder =
+                GStorage.getSetting<String>(SettingsKeys.hardwareDecoder);
+            final renderer = GStorage.getSetting<String>(
+                SettingsKeys.androidVideoRenderer);
+            Widget option({
+              required String title,
+              required String subtitle,
+              required bool selected,
+              required VoidCallback onTap,
+            }) {
+              return ListTile(
+                title: Text(title),
+                subtitle: Text(subtitle),
+                trailing: selected
+                    ? Icon(Icons.check_circle,
+                        color: Theme.of(sheetContext).colorScheme.primary)
+                    : const Icon(Icons.circle_outlined),
+                onTap: () {
+                  onTap();
+                  setSheetState(() {});
+                  if (mounted) setState(() {});
+                },
+              );
+            }
+
+            return SafeArea(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+                      child: Text('选择播放器',
+                          style: TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold)),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: Text('内置播放器内核，下次播放生效',
+                          style: TextStyle(fontSize: 13)),
+                    ),
+                    option(
+                      title: '自动（硬解优先）',
+                      subtitle: 'auto · 启用任意可用解码器',
+                      selected: ha && decoder == 'auto',
+                      onTap: () {
+                        GStorage.putSetting<bool>(SettingsKeys.hAenable, true);
+                        GStorage.putSetting<String>(
+                            SettingsKeys.hardwareDecoder, 'auto');
+                      },
+                    ),
+                    option(
+                      title: '硬解（最佳）',
+                      subtitle: 'auto-safe · 启用最佳解码器',
+                      selected: ha && decoder == 'auto-safe',
+                      onTap: () {
+                        GStorage.putSetting<bool>(SettingsKeys.hAenable, true);
+                        GStorage.putSetting<String>(
+                            SettingsKeys.hardwareDecoder, 'auto-safe');
+                      },
+                    ),
+                    option(
+                      title: '硬解（拷贝）',
+                      subtitle: 'auto-copy · 带拷贝功能的最佳解码器',
+                      selected: ha && decoder == 'auto-copy',
+                      onTap: () {
+                        GStorage.putSetting<bool>(SettingsKeys.hAenable, true);
+                        GStorage.putSetting<String>(
+                            SettingsKeys.hardwareDecoder, 'auto-copy');
+                      },
+                    ),
+                    option(
+                      title: '软解',
+                      subtitle: '关闭硬件加速，兼容性最好',
+                      selected: !ha,
+                      onTap: () {
+                        GStorage.putSetting<bool>(SettingsKeys.hAenable, false);
+                      },
+                    ),
+                    const Divider(height: 24),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: Text('视频渲染器',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                    for (final entry in const <String, String>{
+                      'auto': '自动选择',
+                      'gpu': 'OpenGL · 通用稳健',
+                      'gpu-next': 'Vulkan · 新设备最好',
+                      'mediacodec_embed': '功耗最低，不支持超分辨率',
+                    }.entries)
+                      option(
+                        title: entry.key,
+                        subtitle: entry.value,
+                        selected: renderer == entry.key,
+                        onTap: () {
+                          GStorage.putSetting<String>(
+                              SettingsKeys.androidVideoRenderer, entry.key);
+                        },
+                      ),
+                    const SizedBox(height: 16),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _waitForMinimumBangumiInfoLoadingDuration(
       DateTime loadingStartedAt) async {
     final elapsed = DateTime.now().difference(loadingStartedAt);
@@ -399,7 +530,7 @@ class _InfoPageState extends State<InfoPage>
                 stretch: true,
                 centerTitle: false,
                 expandedHeight:
-                    308 + kTextTabBarHeight + kToolbarHeight + topOffset,
+                    500 + kTextTabBarHeight + kToolbarHeight + topOffset,
                 collapsedHeight: kTextTabBarHeight +
                     kToolbarHeight +
                     MediaQuery.paddingOf(context).top +
@@ -430,11 +561,13 @@ class _InfoPageState extends State<InfoPage>
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                     16, kToolbarHeight, 16, 0),
-                                child: BangumiInfoCardV(
-                                  personalRating: infoController.interest?.personalRating,
+                                child: _XingYingDetailHeader(
                                   bangumiItem: infoController.bangumiItem,
                                   isLoading: showBangumiInfoSkeleton,
                                   showRating: showRating,
+                                  onPlay: _startWatching,
+                                  onPlayerSelect: _showPlayerSelector,
+                                  playerLabel: _playerLabel,
                                 ),
                               ),
                             ),
@@ -484,12 +617,6 @@ class _InfoPageState extends State<InfoPage>
             isLoading: showBangumiInfoSkeleton,
           );
         }),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        tooltip: '开始观看',
-        onPressed: _startWatching,
-        label: const Text('开始观看'),
-        icon: const Icon(Icons.play_arrow_rounded),
       ),
     );
   }
@@ -598,6 +725,260 @@ class _InfoHeaderBackground extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 星影式详情页头：海报左、标题/元信息/评分标右，
+/// 标签在海报下面整行胶囊，底部大播放钮 + 播放器选择。
+class _XingYingDetailHeader extends StatelessWidget {
+  const _XingYingDetailHeader({
+    required this.bangumiItem,
+    required this.isLoading,
+    required this.showRating,
+    required this.onPlay,
+    required this.onPlayerSelect,
+    required this.playerLabel,
+  });
+
+  final BangumiItem bangumiItem;
+  final bool isLoading;
+  final bool showRating;
+  final VoidCallback onPlay;
+  final VoidCallback onPlayerSelect;
+  final String playerLabel;
+
+  static const List<Color> _tagColors = <Color>[
+    Color(0xFF5B8DEF),
+    Color(0xFFFF7A93),
+    Color(0xFF2FBF9B),
+    Color(0xFFFFA53B),
+    Color(0xFF9B7BFF),
+    Color(0xFF38B6D3),
+    Color(0xFFFF6B6B),
+    Color(0xFF7BC950),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final title =
+        bangumiItem.nameCn == '' ? bangumiItem.name : bangumiItem.nameCn;
+    final metaParts = <String>[
+      if (bangumiItem.airDate != '') bangumiItem.airDate,
+      if (bangumiItem.rank > 0) '排名 #${bangumiItem.rank}',
+      if (bangumiItem.votes > 0) '${bangumiItem.votes} 人评分',
+    ];
+    final tags = bangumiItem.tags
+        .where((t) => t.name.trim().isNotEmpty)
+        .take(8)
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: NetworkImgLayer(
+                src: bangumiItem.images['large'] ?? '',
+                width: 118,
+                height: 172,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 21,
+                      height: 1.2,
+                    ),
+                  ),
+                  if (bangumiItem.nameCn != '' &&
+                      bangumiItem.name != bangumiItem.nameCn) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      bangumiItem.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  if (metaParts.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      metaParts.join(' · '),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  CollectButton.extend(
+                    bangumiItem: bangumiItem,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        // 评分标：渐变玻璃，海报下面整行
+        if ((showRating && bangumiItem.ratingScore > 0) ||
+            bangumiItem.rank > 0 ||
+            bangumiItem.votes > 0) ...[
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (showRating && bangumiItem.ratingScore > 0)
+                _ratingBadge(
+                  'Bangumi ${bangumiItem.ratingScore.toStringAsFixed(1)}',
+                  const [Color(0xFFF48FB1), Color(0xFFEC407A)],
+                ),
+              if (bangumiItem.rank > 0)
+                _ratingBadge(
+                  'TOP ${bangumiItem.rank}',
+                  const [Color(0xFFFFC94D), Color(0xFFFF8A3B)],
+                ),
+              if (bangumiItem.votes > 0)
+                _ratingBadge(
+                  '${bangumiItem.votes} 人评分',
+                  const [Color(0xFF64B5F6), Color(0xFF5B8DEF)],
+                ),
+            ],
+          ),
+        ],
+        // 标签：海报下面整行，不压海报
+        if (tags.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < tags.length; i++)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _tagColors[i % _tagColors.length]
+                        .withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: _tagColors[i % _tagColors.length]
+                          .withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    tags[i].name,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: _tagColors[i % _tagColors.length],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: isLoading ? null : onPlay,
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('开始观看'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  textStyle: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              onPressed: onPlayerSelect,
+              icon: const Icon(Icons.tune_rounded, size: 18),
+              label: Text(playerLabel),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 50),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _ratingBadge(String text, List<Color> colors) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+        ),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
+        boxShadow: [
+          BoxShadow(
+            color: colors.last.withValues(alpha: 0.35),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          // 上半截白色反光带，玻璃感
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.white.withValues(alpha: 0.38),
+                    Colors.white.withValues(alpha: 0.0),
+                  ],
+                  stops: const [0, 0.55],
+                ),
+              ),
+            ),
+          ),
+          Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
