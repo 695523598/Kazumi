@@ -392,7 +392,7 @@ class _HeroPosterCarousel extends StatefulWidget {
 }
 
 class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
-  final _pageController = PageController(viewportFraction: 0.92);
+  final _pageController = PageController(viewportFraction: 0.96);
   Timer? _timer;
   int _index = 0;
 
@@ -430,7 +430,7 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final height = (width * 0.92 * 0.62).clamp(220.0, 420.0);
+    final height = (width * 0.96 * 0.78).clamp(270.0, 500.0);
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 12),
       child: Column(
@@ -583,14 +583,14 @@ class _CategoryRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            height: 314,
+            height: 358,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: items.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (context, i) => SizedBox(
-                width: 152,
+                width: 178,
                 child: _BigAnimeCard(item: items[i]),
               ),
             ),
@@ -644,7 +644,7 @@ class _BigAnimeCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-                fontSize: 14,
+                fontSize: 12,
                 color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ],

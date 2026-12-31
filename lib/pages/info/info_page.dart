@@ -822,8 +822,8 @@ class _XingYingDetailHeader extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               child: NetworkImgLayer(
                 src: bangumiItem.images['large'] ?? '',
-                width: 118,
-                height: 172,
+                width: 144,
+                height: 210,
                 fadeInDuration: Duration.zero,
                 fadeOutDuration: Duration.zero,
               ),
@@ -901,7 +901,7 @@ class _XingYingDetailHeader extends StatelessWidget {
               for (var i = 0; i < tags.length; i++)
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
                     color: _tagColors[i % _tagColors.length]
                         .withValues(alpha: 0.16),
@@ -914,7 +914,7 @@ class _XingYingDetailHeader extends StatelessWidget {
                   child: Text(
                     tags[i].name,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 11.5,
                       color: _tagColors[i % _tagColors.length],
                       fontWeight: FontWeight.w600,
                     ),
@@ -961,7 +961,7 @@ class _XingYingDetailHeader extends StatelessWidget {
 
   Widget _ratingBadge(String text, List<Color> colors) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -1001,7 +1001,7 @@ class _XingYingDetailHeader extends StatelessWidget {
             text,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 13,
+              fontSize: 11.5,
               fontWeight: FontWeight.bold,
             ),
           ),
