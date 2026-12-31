@@ -1,3 +1,5 @@
+import 'dart:ui';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:flutter/services.dart';
@@ -143,33 +145,54 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
   }
 
   Widget _bottomMenu(BuildContext context, int selectedIndex) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
+      extendBody: true,
       body: _outlet(context),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: (dark ? const Color(0xFF1C1C1E) : Colors.white)
+                  .withValues(alpha: 0.72),
+              border: Border(
+                top: BorderSide(
+                  color: dark
+                      ? const Color(0xFF38383A)
+                      : const Color(0xFFD1D1D6),
+                  width: 0.5,
+                ),
+              ),
+            ),
+            child: NavigationBar(
         destinations: const <Widget>[
           NavigationDestination(
-            selectedIcon: Icon(Icons.home),
-            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(CupertinoIcons.house_fill),
+            icon: Icon(CupertinoIcons.house),
             label: '推荐',
           ),
           NavigationDestination(
-            selectedIcon: Icon(Icons.timeline),
-            icon: Icon(Icons.timeline_outlined),
+            selectedIcon: Icon(CupertinoIcons.calendar),
+            icon: Icon(CupertinoIcons.calendar),
             label: '时间表',
           ),
           NavigationDestination(
-            selectedIcon: Icon(Icons.favorite),
-            icon: Icon(Icons.favorite_outlined),
+            selectedIcon: Icon(CupertinoIcons.heart_fill),
+            icon: Icon(CupertinoIcons.heart),
             label: '追番',
           ),
           NavigationDestination(
-            selectedIcon: Icon(Icons.settings),
-            icon: Icon(Icons.settings),
+            selectedIcon: Icon(CupertinoIcons.person_fill),
+            icon: Icon(CupertinoIcons.person),
             label: '我的',
           ),
         ],
-        selectedIndex: selectedIndex,
-        onDestinationSelected: _selectDestination,
+              selectedIndex: selectedIndex,
+              onDestinationSelected: _selectDestination,
+            ),
+          ),
+        ),
       ),
     );
   }

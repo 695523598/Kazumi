@@ -65,7 +65,7 @@ class ThemeProvider extends ChangeNotifier {
         : darkTheme;
   }
 
-  ThemeData _themeOf(Brightness brightness) => ThemeData(
+  ThemeData _themeOf(Brightness brightness) => iosTheme(ThemeData(
         useMaterial3: true,
         fontFamily: GStorage.getSetting(SettingsKeys.useSystemFont)
             ? null
@@ -76,7 +76,7 @@ class ThemeProvider extends ChangeNotifier {
         progressIndicatorTheme: progressIndicatorTheme2024,
         sliderTheme: sliderTheme2024,
         pageTransitionsTheme: pageTransitionsTheme2024,
-      );
+      ));
 
   Future<void> _loadSystemSchemes() async {
     try {
