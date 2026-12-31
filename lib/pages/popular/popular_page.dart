@@ -116,7 +116,7 @@ class _PopularPageState extends State<PopularPage> {
               return SliverList.list(children: [
                 if (popularController.trendList.isNotEmpty)
                   _CategoryRow(
-                    title: '热门番组',
+                    title: '推荐',
                     items: popularController.trendList.take(12).toList(),
                     onMore: () => _selectTag(''),
                   ),
@@ -392,7 +392,7 @@ class _HeroPosterCarousel extends StatefulWidget {
 }
 
 class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
-  final _pageController = PageController(viewportFraction: 0.96);
+  final _pageController = PageController(viewportFraction: 1.0);
   Timer? _timer;
   int _index = 0;
 
@@ -429,121 +429,169 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final height = (width * 0.96 * 0.78).clamp(270.0, 500.0);
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 12),
-      child: Column(
+    final size = MediaQuery.sizeOf(context);
+    // 星影沉浸大海报：全宽全屏感，艺术字+小评分标+简介+圆点压在海报下部
+    final height = (size.height * 0.72).clamp(480.0, 780.0);
+    return SizedBox(
+      height: height,
+      child: Stack(
         children: [
-          SizedBox(
-            height: height,
-            child: PageView.builder(
-              controller: _pageController,
-              itemCount: widget.items.length,
-              onPageChanged: (i) => setState(() => _index = i),
-              itemBuilder: (context, i) {
-                final item = widget.items[i];
-                final title = item.nameCn.isNotEmpty ? item.nameCn : item.name;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: Stack(
-                      fit: StackFit.expand,
+          PageView.builder(
+            controller: _pageController,
+            itemCount: widget.items.length,
+            onPageChanged: (i) => setState(() => _index = i),
+            itemBuilder: (context, i) {
+              final item = widget.items[i];
+              final title = item.nameCn.isNotEmpty ? item.nameCn : item.name;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  NetworkImgLayer(
+                    src: item.images['large'] ?? '',
+                    width: size.width,
+                    height: height,
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black54,
+                          Colors.transparent,
+                          Colors.transparent,
+                          Colors.black87,
+                        ],
+                        stops: [0.0, 0.28, 0.52, 1.0],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 24,
+                    right: 24,
+                    bottom: 46,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        NetworkImgLayer(
-                          src: item.images['large'] ?? '',
-                          width: width,
-                          height: height,
-                        ),
-                        const DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Colors.transparent, Colors.black87],
-                              stops: [0.45, 1.0],
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 18,
-                          right: 18,
-                          bottom: 16,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w700)),
-                              const SizedBox(height: 4),
-                              Text(
-                                [
-                                  if (item.ratingScore > 0)
-                                    '★ ${item.ratingScore.toStringAsFixed(1)}',
-                                  if (item.airDate.isNotEmpty) item.airDate,
-                                ].join('  ·  '),
-                                style: const TextStyle(
-                                    color: Colors.white70, fontSize: 13),
-                              ),
-                              if (item.summary.isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                Text(item.summary,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                        height: 1.35)),
-                              ],
+                        // 艺术字标题
+                        ShaderMask(
+                          shaderCallback: (bounds) => const LinearGradient(
+                            colors: [
+                              Color(0xFFFF8FAB),
+                              Color(0xFFFFC94D),
+                              Color(0xFF64B5F6),
                             ],
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () => context.pushNamed('/info/',
-                                  arguments: item),
+                          ).createShader(bounds),
+                          child: Text(
+                            title,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 34,
+                              height: 1.15,
+                              fontWeight: FontWeight.w900,
+                              fontStyle: FontStyle.italic,
+                              letterSpacing: 1.2,
+                              shadows: [
+                                Shadow(
+                                    color: Color(0x88000000),
+                                    blurRadius: 14,
+                                    offset: Offset(0, 3)),
+                              ],
                             ),
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        // 小评分标
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 6,
+                          children: [
+                            if (item.ratingScore > 0)
+                              _smallBadge(
+                                  'Bangumi ${item.ratingScore.toStringAsFixed(1)}',
+                                  const Color(0xFFEC407A)),
+                            if (item.rank > 0)
+                              _smallBadge(
+                                  'TOP ${item.rank}', const Color(0xFFFF8A3B)),
+                            if (item.airDate.isNotEmpty)
+                              _smallBadge(
+                                  item.airDate, const Color(0xFF5B8DEF)),
+                          ],
+                        ),
+                        if (item.summary.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            item.summary,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 13,
+                                height: 1.4),
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < widget.items.length; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 300),
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: i == _index ? 20 : 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(4),
-                    color: i == _index
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withValues(alpha: 0.25),
+                  Positioned.fill(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () =>
+                            context.pushNamed('/info/', arguments: item),
+                      ),
+                    ),
                   ),
-                ),
-            ],
+                ],
+              );
+            },
+          ),
+          // 圆点指示
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 16,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < widget.items.length; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: i == _index ? 20 : 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(4),
+                      color: i == _index
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.35),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _smallBadge(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.5)),
+      ),
+      child: Text(text,
+          style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.bold)),
     );
   }
 }
