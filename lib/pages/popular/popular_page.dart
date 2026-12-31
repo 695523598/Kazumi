@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/widget/bangumi_mirror_error_widget.dart';
@@ -11,12 +10,7 @@ import 'package:kazumi/services/network/bangumi_acceleration.dart';
 import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:kazumi/services/logging/logger.dart';
-import 'package:kazumi/services/platform/desktop_window_config.dart';
-import 'package:kazumi/bean/appbar/drag_to_move_bar.dart' as dtb;
-import 'package:kazumi/bean/appbar/sys_app_bar.dart';
-import 'package:kazumi/utils/device.dart';
 
 class PopularPage extends StatefulWidget {
   const PopularPage({
@@ -101,10 +95,11 @@ class _PopularPageState extends State<PopularPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: CustomScrollView(
-        controller: scrollController,
-        slivers: [
-          buildSliverAppBar(),
+      body: Stack(
+        children: [
+          CustomScrollView(
+            controller: scrollController,
+            slivers: [
           SliverToBoxAdapter(child: Observer(builder: (_) {
             final list = popularController.currentTag == '' ? popularController.trendList : popularController.bangumiList;
             if (list.isEmpty) return const SizedBox.shrink();
@@ -168,12 +163,82 @@ class _PopularPageState extends State<PopularPage> {
               ),
             ]);
           }),
+            ],
+          ),
+          _buildTopOverlay(),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => scrollController.animateTo(0,
-            duration: const Duration(milliseconds: 350), curve: Curves.easeOut),
-        child: const Icon(Icons.arrow_upward),
+    );
+  }
+
+  // 星影式顶部：源胶囊浮在沉浸海报上，右边圆形按钮
+  Widget _buildTopOverlay() {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: Row(
+          children: [
+            Observer(
+              builder: (_) {
+                final isTrend = popularController.currentTag == '';
+                return KazumiMenuButton(
+                  animated: true,
+                  style: const MenuStyle(
+                      maximumSize: WidgetStatePropertyAll(Size(240, 350))),
+                  menuChildren: [
+                    for (final tag in ['', ...defaultAnimeTags])
+                      KazumiMenuItem(
+                        label: tag.isEmpty ? '热门番组' : tag,
+                        selected: tag == popularController.currentTag,
+                        onPressed: () => _selectTag(tag),
+                      ),
+                  ],
+                  builder: (context, toggle) => InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: toggle,
+                    child: Container(
+                      height: 42,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.layers_rounded,
+                              size: 18, color: theme.colorScheme.primary),
+                          const SizedBox(width: 6),
+                          Text(
+                            isTrend ? '热门番组' : popularController.currentTag,
+                            style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(Icons.expand_more_rounded,
+                              size: 18, color: Colors.white70),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const Spacer(),
+            IconButton(
+              tooltip: '历史记录',
+              onPressed: () => context.pushNamed('/settings/history/'),
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.black.withValues(alpha: 0.35),
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.more_vert_rounded),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -197,173 +262,6 @@ class _PopularPageState extends State<PopularPage> {
         childCount: bangumiList.length,
       ),
     );
-  }
-
-  Widget buildSliverAppBar() {
-    const toolbarHeight = 72.0;
-    const expandedHeight = 120.0;
-    final theme = Theme.of(context);
-    final size = MediaQuery.sizeOf(context);
-    final collapsible = size.width < LayoutBreakpoint.compact['width']! &&
-        size.height > size.width;
-    return SliverAppBar(
-      pinned: true,
-      stretch: collapsible,
-      toolbarHeight: toolbarHeight,
-      expandedHeight: collapsible ? expandedHeight : null,
-      elevation: 0,
-      scrolledUnderElevation: 0,
-      titleSpacing: 0,
-      centerTitle: false,
-      systemOverlayStyle: SysAppBar.overlayStyleOf(context),
-      actions: buildActions(),
-      title: null,
-      flexibleSpace: SafeArea(
-        child: dtb.DragToMoveArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final t = ((constraints.maxHeight - toolbarHeight) /
-                      (expandedHeight - toolbarHeight))
-                  .clamp(0.0, 1.0);
-              final capsuleColor = theme.colorScheme.surfaceContainerHighest
-                  .withValues(alpha: 0.85);
-              final capsuleBorder = theme.colorScheme.outlineVariant
-                  .withValues(alpha: 0.6);
-              return Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(
-                      left: 12, top: 8, bottom: 8, right: 56),
-                  child: SizedBox(
-                    height: 42,
-                    child: Row(
-                      children: [
-                        // 源胶囊：当前分类/热门番组，点开切换（星影源胶囊式）
-                        Observer(
-                          builder: (_) {
-                            final bool isTrend =
-                                popularController.currentTag == '';
-                            return KazumiMenuButton(
-                              animated: true,
-                              style: const MenuStyle(
-                                maximumSize:
-                                    WidgetStatePropertyAll(Size(240, 350)),
-                              ),
-                              menuChildren: [
-                                for (final tag in ['', ...defaultAnimeTags])
-                                  KazumiMenuItem(
-                                    label: tag.isEmpty ? '热门番组' : tag,
-                                    selected:
-                                        tag == popularController.currentTag,
-                                    onPressed: () => _selectTag(tag),
-                                  ),
-                              ],
-                              builder: (context, toggle) => InkWell(
-                                borderRadius: BorderRadius.circular(21),
-                                onTap: toggle,
-                                child: Container(
-                                  height: 42,
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14),
-                                  decoration: BoxDecoration(
-                                    color: capsuleColor,
-                                    borderRadius: BorderRadius.circular(21),
-                                    border: Border.all(color: capsuleBorder),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.layers_rounded,
-                                          size: 18,
-                                          color: theme.colorScheme.primary),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        isTrend
-                                            ? '热门番组'
-                                            : popularController.currentTag,
-                                        textScaler: MediaQuery.textScalerOf(
-                                                context)
-                                            .clamp(maxScaleFactor: 1.2),
-                                        style: TextStyle(
-                                          fontSize: lerpDouble(15, 16, t),
-                                          fontWeight: FontWeight.w600,
-                                          color: theme.colorScheme.onSurface,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Icon(Icons.expand_more_rounded,
-                                          size: 18,
-                                          color: theme
-                                              .colorScheme.onSurfaceVariant),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        const SizedBox(width: 10),
-                        // 搜索胶囊：点进搜索页（星影搜索式）
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(21),
-                            onTap: () => context.pushNamed('/search/'),
-                            child: Container(
-                              height: 42,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 14),
-                              decoration: BoxDecoration(
-                                color: capsuleColor,
-                                borderRadius: BorderRadius.circular(21),
-                                border: Border.all(color: capsuleBorder),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.search_rounded,
-                                      size: 19,
-                                      color:
-                                          theme.colorScheme.onSurfaceVariant),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '搜索番剧',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      color:
-                                          theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Widget> buildActions() {
-    return <Widget>[
-      IconButton(
-        tooltip: '历史记录',
-        onPressed: () => context.pushNamed('/settings/history/'),
-        icon: const Icon(Icons.history),
-      ),
-      if (isDesktop() && !DesktopWindowConfig.showWindowButton)
-        IconButton(
-          tooltip: '退出',
-          onPressed: () => windowManager.close(),
-          icon: const Icon(Icons.close),
-        ),
-      if (isDesktop()) const SizedBox(width: 8),
-    ];
   }
 
   Future<void> _selectTag(String selected) async {
@@ -510,12 +408,12 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
                           spacing: 6,
                           children: [
                             if (item.ratingScore > 0)
-                              _smallBadge(
-                                  'Bangumi ${item.ratingScore.toStringAsFixed(1)}',
+                              _ratingBadge('Bangumi',
+                                  item.ratingScore.toStringAsFixed(1),
                                   const Color(0xFFEC407A)),
                             if (item.rank > 0)
-                              _smallBadge(
-                                  'TOP ${item.rank}', const Color(0xFFFF8A3B)),
+                              _ratingBadge('TOP', '${item.rank}',
+                                  const Color(0xFFFF8A3B)),
                             if (item.airDate.isNotEmpty)
                               _smallBadge(
                                   item.airDate, const Color(0xFF5B8DEF)),
@@ -579,6 +477,32 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
     );
   }
 
+  Widget _ratingBadge(String label, String value, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(label,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold)),
+        ),
+        const SizedBox(width: 5),
+        Text(value,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.bold)),
+      ],
+    );
+  }
+
   Widget _smallBadge(String text, Color color) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -606,7 +530,6 @@ class _CategoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 18),
       child: Column(
@@ -619,13 +542,11 @@ class _CategoryRow extends StatelessWidget {
                 Expanded(
                   child: Text(title,
                       style: const TextStyle(
-                          fontSize: 23, fontWeight: FontWeight.w800)),
+                          fontSize: 20, fontWeight: FontWeight.w800)),
                 ),
-                TextButton(
+                IconButton(
                   onPressed: onMore,
-                  child: Text('查看全部 ›',
-                      style: TextStyle(
-                          fontSize: 15, color: theme.colorScheme.primary)),
+                  icon: const Icon(Icons.chevron_right_rounded, size: 26),
                 ),
               ],
             ),
@@ -665,15 +586,39 @@ class _BigAnimeCard extends StatelessWidget {
         children: [
           AspectRatio(
             aspectRatio: 0.65,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: LayoutBuilder(
-                builder: (context, constraints) => NetworkImgLayer(
-                  src: item.images['large'] ?? '',
-                  width: constraints.maxWidth,
-                  height: constraints.maxHeight,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => NetworkImgLayer(
+                        src: item.images['large'] ?? '',
+                        width: constraints.maxWidth,
+                        height: constraints.maxHeight,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                if (item.ratingScore > 0)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(item.ratingScore.toStringAsFixed(1),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 8),
@@ -684,11 +629,7 @@ class _BigAnimeCard extends StatelessWidget {
                   fontSize: 17, fontWeight: FontWeight.w600, height: 1.25)),
           const SizedBox(height: 3),
           Text(
-            [
-              if (item.ratingScore > 0)
-                '★ ${item.ratingScore.toStringAsFixed(1)}',
-              if (item.airDate.isNotEmpty) item.airDate,
-            ].join('  ·  '),
+            item.airDate,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(

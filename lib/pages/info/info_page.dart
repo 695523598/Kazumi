@@ -7,7 +7,6 @@ import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'package:kazumi/bean/appbar/drag_to_move_bar.dart' as dtb;
 import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
@@ -491,19 +490,9 @@ class _InfoPageState extends State<InfoPage>
             SliverOverlapAbsorber(
               handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               sliver: SliverAppBar.medium(
-                title: EmbeddedNativeControlArea(
-                  child: dtb.DragToMoveArea(
-                    child: Container(
-                      width: double.infinity,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        infoController.bangumiItem.nameCn == ''
-                            ? infoController.bangumiItem.name
-                            : infoController.bangumiItem.nameCn,
-                      ),
-                    ),
-                  ),
-                ),
+                title: const SizedBox.shrink(),
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
                 automaticallyImplyLeading: false,
                 scrolledUnderElevation: 0.0,
                 leading: EmbeddedNativeControlArea(
@@ -511,12 +500,15 @@ class _InfoPageState extends State<InfoPage>
                     onPressed: () {
                       context.maybePop();
                     },
-                    icon: Icon(Icons.arrow_back),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: 0.35),
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.arrow_back),
                   ),
                 ),
                 actions: [
-                  if (innerBoxIsScrolled)
-                    EmbeddedNativeControlArea(
+                  EmbeddedNativeControlArea(
                       child: CollectButton(
                         bangumiItem: infoController.bangumiItem,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -657,7 +649,7 @@ class _InfoHeaderBackground extends StatelessWidget {
         final rasterWidth = width * _downsample;
         final rasterHeight = (height + _edgeBleed) * _downsample;
 
-        final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
+        final backgroundColor = const Color(0xFF161210);
 
         return ClipRect(
           child: Stack(
@@ -766,13 +758,14 @@ class _XingYingDetailHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final title =
         bangumiItem.nameCn == '' ? bangumiItem.name : bangumiItem.nameCn;
     final metaParts = <String>[
+      if (bangumiItem.ratingScore > 0)
+        '★ ${bangumiItem.ratingScore.toStringAsFixed(1)}',
       if (bangumiItem.airDate != '') bangumiItem.airDate,
       if (bangumiItem.rank > 0) '排名 #${bangumiItem.rank}',
-      if (bangumiItem.votes > 0) '${bangumiItem.votes} 人评分',
+      if (bangumiItem.votes > 0) '评分人数', '${bangumiItem.votes}',
     ];
     final tags = bangumiItem.tags
         .where((t) => t.name.trim().isNotEmpty)
@@ -820,18 +813,11 @@ class _XingYingDetailHeader extends StatelessWidget {
         if (metaParts.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
-            metaParts.join(' · '),
+            metaParts.join(' | '),
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            style: const TextStyle(color: Colors.white, fontSize: 13),
           ),
         ],
-        const SizedBox(height: 10),
-        CollectButton.extend(
-          bangumiItem: bangumiItem,
-          color: theme.colorScheme.onSurface,
-        ),
         // 评分标：渐变玻璃，海报下面整行
         if ((showRating && bangumiItem.ratingScore > 0) ||
             bangumiItem.rank > 0 ||
@@ -844,17 +830,17 @@ class _XingYingDetailHeader extends StatelessWidget {
             children: [
               if (showRating && bangumiItem.ratingScore > 0)
                 _ratingBadge(
-                  'Bangumi ${bangumiItem.ratingScore.toStringAsFixed(1)}',
+                  'Bangumi', bangumiItem.ratingScore.toStringAsFixed(1),
                   const [Color(0xFFF48FB1), Color(0xFFEC407A)],
                 ),
               if (bangumiItem.rank > 0)
                 _ratingBadge(
-                  'TOP ${bangumiItem.rank}',
+                  'TOP', '${bangumiItem.rank}',
                   const [Color(0xFFFFC94D), Color(0xFFFF8A3B)],
                 ),
               if (bangumiItem.votes > 0)
                 _ratingBadge(
-                  '${bangumiItem.votes} 人评分',
+                  '评分人数', '${bangumiItem.votes}',
                   const [Color(0xFF64B5F6), Color(0xFF5B8DEF)],
                 ),
             ],
@@ -894,69 +880,74 @@ class _XingYingDetailHeader extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: isLoading ? null : onPlay,
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('开始观看'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  textStyle: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ),
+        // 星影式粉色渐变播放大钮居中
+        FractionallySizedBox(
+          widthFactor: 0.72,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                  colors: [Color(0xFFFFC2D4), Color(0xFFFFB59E)]),
+              borderRadius: BorderRadius.circular(999),
             ),
-            const SizedBox(width: 10),
-            OutlinedButton.icon(
-              onPressed: onPlayerSelect,
-              icon: const Icon(Icons.tune_rounded, size: 18),
-              label: Text(playerLabel),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 50),
+            child: FilledButton.icon(
+              onPressed: isLoading ? null : onPlay,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('播放'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                foregroundColor: const Color(0xFF6B1039),
+                minimumSize: const Size.fromHeight(56),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(999),
-                ),
+                    borderRadius: BorderRadius.circular(999)),
+                textStyle:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        // 选集：打开选源/选集弹层（真实集数在弹层里）
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: isLoading ? null : onPlay,
-            icon: const Icon(Icons.list_rounded, size: 19),
-            label: const Text('选集 ›'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
-              textStyle:
-                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ),
+        ),
+        TextButton.icon(
+          onPressed: onPlayerSelect,
+          icon: const Icon(Icons.tune_rounded, size: 16, color: Colors.white70),
+          label: Text(playerLabel,
+              style: const TextStyle(color: Colors.white70, fontSize: 13)),
         ),
         if (bangumiItem.summary.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Text(
-            bangumiItem.summary,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              bangumiItem.summary,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 14, height: 1.45),
+            ),
           ),
         ],
+        const SizedBox(height: 14),
+        // 星影式选集行
+        InkWell(
+          onTap: isLoading ? null : onPlay,
+          child: const Row(
+            children: [
+              Icon(Icons.playlist_play_rounded, color: Colors.white),
+              SizedBox(width: 8),
+              Text('选集',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700)),
+              Spacer(),
+              Icon(Icons.chevron_right_rounded, color: Colors.white70),
+            ],
+          ),
+        ),
       ],
     );
   }
 
-  Widget _ratingBadge(String text, List<Color> colors) {
+  Widget _ratingBadge(String label, String value, List<Color> colors) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
@@ -994,13 +985,21 @@ class _XingYingDetailHeader extends StatelessWidget {
               ),
             ),
           ),
-          Text(
-            text,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11.5,
-              fontWeight: FontWeight.bold,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(width: 5),
+              Text(value,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold)),
+            ],
           ),
         ],
       ),
