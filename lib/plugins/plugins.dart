@@ -16,6 +16,36 @@ export 'package:kazumi/services/plugin/rule_engine_models.dart'
 
 String pluginNameKey(String name) => name.toLowerCase();
 
+/// 规则英文名中文显示名（内部 name 不变，只改界面显示）
+String pluginDisplayName(String name) {
+  const map = {
+    '7sefun': '七色动漫',
+    'age': '艾吉动漫',
+    'cyfz': '次元方舟',
+    'dalvdm': '大绿动漫',
+    'dm84': '动漫八四',
+    'fantuan': '饭团动漫',
+    'girigirilove': '咕噜咕噜爱',
+    'lmm': '乐漫漫',
+    'lzizy': '乐滋资源',
+    'mifun': '米饭动漫',
+    'moonci': '月亮动漫',
+    'mutefun': '木特动漫',
+    'xzh': '新追番',
+    'zakoway': '扎科动漫',
+    '1ani': '一号动漫',
+    'ruyi': '如意资源',
+    'maoyan': '猫眼资源',
+    'jiujiu': '久久动漫',
+    'guangsu': '光速资源',
+    'mdzy': '魔都资源',
+  };
+  final key = name.trim().toLowerCase();
+  if (map.containsKey(key)) return map[key]!;
+  if (RegExp(r'[\u4e00-\u9fff]').hasMatch(name)) return name;
+  return '动漫规则';
+}
+
 class Plugin {
   static final RuleEngine _ruleEngine = RuleEngine();
 

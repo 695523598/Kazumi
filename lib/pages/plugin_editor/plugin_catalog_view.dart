@@ -18,6 +18,7 @@ import 'package:kazumi/modules/plugin/plugin_http_module.dart';
 import 'package:kazumi/pages/plugin_editor/plugin_update_actions.dart';
 import 'package:kazumi/pages/plugin_editor/rule_dialogs.dart';
 import 'package:kazumi/pages/plugin_editor/rule_management_widgets.dart';
+import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/network/rules_mirror.dart';
 import 'package:kazumi/services/storage/storage.dart';
@@ -333,13 +334,13 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
               color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       PluginCatalogItemStatus.install => IconButton.filledTonal(
-          tooltip: '安装 ${item.name}',
+          tooltip: '安装 ${pluginDisplayName(item.name)}',
           style: style,
           onPressed: () => _install(item, status),
           icon: const Icon(Icons.add_rounded),
         ),
       PluginCatalogItemStatus.update => IconButton.filled(
-          tooltip: '更新 ${item.name}',
+          tooltip: '更新 ${pluginDisplayName(item.name)}',
           style: style,
           onPressed: () => _install(item, status),
           icon: const Icon(Icons.sync_rounded),
@@ -362,7 +363,7 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                RuleAvatar(name: item.name, size: 56),
+                RuleAvatar(name: pluginDisplayName(item.name), size: 56),
                 _buildAction(item, status),
               ],
             ),
@@ -374,7 +375,7 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
               children: [
                 Flexible(
                   child: Text(
-                    item.name,
+                    pluginDisplayName(item.name),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style:
@@ -410,14 +411,14 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
         padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12),
         child: Row(spacing: 16, children: [
           RuleAvatar(
-            name: item.name,
+            name: pluginDisplayName(item.name),
             size: 48,
             color: installed ? colors.surfaceContainerHighest : null,
             foreground: installed ? colors.onSurfaceVariant : null,
           ),
           Expanded(
             child: RuleRowTitle(
-              name: item.name,
+              name: pluginDisplayName(item.name),
               subtitle: [item.version, ..._metaOf(item)].join(' · '),
             ),
           ),

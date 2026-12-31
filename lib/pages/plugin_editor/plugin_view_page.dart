@@ -357,7 +357,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
             Text(
               failed
                   ? '已安装的规则仍可使用'
-                  : updates.map((plugin) => plugin.name).join('、'),
+                  : updates.map((plugin) => pluginDisplayName(plugin.name)).join('、'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
@@ -420,7 +420,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
                     foregroundColor: colors.onPrimary,
                   )
                 : RuleAvatar(
-                    name: name,
+                    name: pluginDisplayName(name),
                     size: 48,
                     color: highlighted ? colors.primary : null,
                     foreground: highlighted ? colors.onPrimary : null,
@@ -428,7 +428,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
             const SizedBox(width: 16),
             Expanded(
               child: RuleRowTitle(
-                  name: name, subtitle: ruleHostOf(plugin.baseUrl)),
+                  name: pluginDisplayName(name), subtitle: ruleHostOf(plugin.baseUrl)),
             ),
             if (_controller.validityTracker.isSearchValid(name))
               Tooltip(
