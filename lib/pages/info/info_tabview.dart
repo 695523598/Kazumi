@@ -7,6 +7,9 @@ import 'package:kazumi/pages/info/info_comments_view.dart';
 import 'package:kazumi/bean/card/character_card.dart';
 import 'package:kazumi/bean/card/staff_card.dart';
 import 'package:kazumi/bean/card/network_img_layer.dart';
+import 'package:kazumi/bean/dialog/adaptive_bottom_sheet.dart';
+import 'package:kazumi/bean/widget/bangumi_avatar.dart';
+import 'package:kazumi/pages/info/character_page.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/modules/bangumi/bangumi_interest.dart';
@@ -179,8 +182,152 @@ class _InfoTabViewState extends State<InfoTabView> {
                   );
                 }).toList(),
               ),
+              // 星影演员表式：角色 / 制作人员放在下面，横滑圆头像
+              if (widget.characterList.isNotEmpty) ...[
+                const SizedBox(height: 22),
+                _castSectionTitle(context, '角色'),
+                const SizedBox(height: 12),
+                _castRow(
+                  context,
+                  itemCount: widget.characterList.length,
+                  itemBuilder: (context, index) {
+                    final c = widget.characterList[index];
+                    final actor = c.actorList.isNotEmpty
+                        ? c.actorList.first.name
+                        : '';
+                    return _castItem(
+                      context,
+                      imageUrl: c.avator.grid.isNotEmpty
+                          ? c.avator.grid
+                          : c.avator.medium,
+                      name: c.name,
+                      subtitle: actor.isNotEmpty
+                          ? 'CV $actor'
+                          : c.relation,
+                      onTap: () {
+                        showAdaptiveBottomSheet<void>(
+                          context: context,
+                          builder: (context) => CharacterPage(
+                            characterID: c.id,
+                            characterName: c.name,
+                            characterRelation: c.relation,
+                            actorNames: c.actorList
+                                .map((a) => a.name.trim())
+                                .where((n) => n.isNotEmpty)
+                                .toSet()
+                                .toList(),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ],
+              if (widget.staffList.isNotEmpty) ...[
+                const SizedBox(height: 22),
+                _castSectionTitle(context, '制作人员'),
+                const SizedBox(height: 12),
+                _castRow(
+                  context,
+                  itemCount: widget.staffList.length,
+                  itemBuilder: (context, index) {
+                    final item = widget.staffList[index];
+                    final staff = item.staff;
+                    final displayName =
+                        staff.nameCN.isNotEmpty ? staff.nameCN : staff.name;
+                    return _castItem(
+                      context,
+                      imageUrl: staff.images?.grid ?? '',
+                      name: displayName,
+                      subtitle: item.relations.isNotEmpty
+                          ? item.relations.join(' / ')
+                          : staff.name,
+                    );
+                  },
+                ),
+              ],
+              const SizedBox(height: 8),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+
+  Widget _castSectionTitle(BuildContext context, String title) {
+    return Row(
+      children: [
+        Container(
+          width: 4,
+          height: 18,
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primary,
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(title,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      ],
+    );
+  }
+
+  Widget _castRow(
+    BuildContext context, {
+    required int itemCount,
+    required Widget Function(BuildContext, int) itemBuilder,
+  }) {
+    return SizedBox(
+      height: 118,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: itemCount,
+        separatorBuilder: (_, __) => const SizedBox(width: 14),
+        itemBuilder: itemBuilder,
+      ),
+    );
+  }
+
+  Widget _castItem(
+    BuildContext context, {
+    required String imageUrl,
+    required String name,
+    required String subtitle,
+    VoidCallback? onTap,
+  }) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 72,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          children: [
+            BangumiAvatar(imageUrl: imageUrl, radius: 32),
+            const SizedBox(height: 8),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );

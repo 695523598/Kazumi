@@ -234,6 +234,12 @@ class _InfoPageState extends State<InfoPage>
         }),
       );
     }
+    // 概览下面要显示角色/制作人员横滑行，进详情就先加载
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      loadCharacters();
+      loadStaff();
+    });
     infoTabController = TabController(length: _infoTabs.length, vsync: this);
     showRating = GStorage.getSetting(SettingsKeys.showRating);
     infoTabController.addListener(onInfoTabChanged);
@@ -530,7 +536,7 @@ class _InfoPageState extends State<InfoPage>
                 stretch: true,
                 centerTitle: false,
                 expandedHeight:
-                    500 + kTextTabBarHeight + kToolbarHeight + topOffset,
+                    580 + kTextTabBarHeight + kToolbarHeight + topOffset,
                 collapsedHeight: kTextTabBarHeight +
                     kToolbarHeight +
                     MediaQuery.paddingOf(context).top +
@@ -777,6 +783,39 @@ class _XingYingDetailHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        // 艺术字标题：放在海报上面整行
+        ShaderMask(
+          shaderCallback: (bounds) => const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFFFF8FAB),
+              Color(0xFFFFC94D),
+              Color(0xFF64B5F6),
+            ],
+          ).createShader(bounds),
+          child: Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 30,
+              height: 1.15,
+              fontWeight: FontWeight.w900,
+              fontStyle: FontStyle.italic,
+              letterSpacing: 1.2,
+              color: Colors.white,
+              shadows: [
+                Shadow(
+                  color: Color(0x66000000),
+                  blurRadius: 12,
+                  offset: Offset(0, 3),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -795,16 +834,6 @@ class _XingYingDetailHeader extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 21,
-                      height: 1.2,
-                    ),
-                  ),
                   if (bangumiItem.nameCn != '' &&
                       bangumiItem.name != bangumiItem.nameCn) ...[
                     const SizedBox(height: 4),
