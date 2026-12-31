@@ -84,6 +84,13 @@ class SettingsKeys {
     -1,
     group: SettingGroup.player,
   );
+  // 星漫：顶部沉浸海报展示哪个栏目（推荐/国漫/日常等），
+  // 右上角三个点菜单里选，记住选择。
+  static const posterDisplayColumn = SettingKey<String>(
+    'posterDisplayColumn',
+    '推荐',
+    group: SettingGroup.interface,
+  );
   static const alwaysOntop = SettingKey<bool>(
     _SettingBoxKey.alwaysOntop,
     false,

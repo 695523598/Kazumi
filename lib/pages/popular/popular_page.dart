@@ -12,6 +12,7 @@ import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/services/storage/storage.dart';
 
 class PopularPage extends StatefulWidget {
   const PopularPage({
@@ -35,6 +36,26 @@ class _PopularPageState extends State<PopularPage> {
   static const _rowQueryTags = {'国漫': '中国'};
   final Map<String, List<BangumiItem>> _rowItems = {};
   bool _rowsLoading = false;
+
+  // 顶部沉浸海报展示哪个栏目，右上角三个点菜单里选，记住选择
+  static const _posterColumns = ['推荐', ..._rowTags];
+  String _posterColumn = '推荐';
+
+  void _setPosterColumn(String column) {
+    if (column == _posterColumn) return;
+    setState(() => _posterColumn = column);
+    GStorage.putSetting<String>(SettingsKeys.posterDisplayColumn, column);
+    if (column != '推荐') _loadCategoryRows();
+  }
+
+  // 顶部海报数据：选中的栏目优先，该栏目还没加载出来先用推荐顶着
+  List<BangumiItem> _heroItems() {
+    if (_posterColumn != '推荐') {
+      final items = _rowItems[_posterColumn] ?? const <BangumiItem>[];
+      if (items.isNotEmpty) return items.take(6).toList();
+    }
+    return popularController.trendList.take(6).toList();
+  }
 
   Future<void> _loadCategoryRows() async {
     if (_rowsLoading || _rowItems.length >= _rowTags.length) return;
@@ -63,6 +84,11 @@ class _PopularPageState extends State<PopularPage> {
   @override
   void initState() {
     super.initState();
+    final savedColumn =
+        GStorage.getSetting<String>(SettingsKeys.posterDisplayColumn);
+    if (_posterColumns.contains(savedColumn)) {
+      _posterColumn = savedColumn;
+    }
     scrollController = ScrollController(
       initialScrollOffset: popularController.scrollOffset,
     );
@@ -107,11 +133,9 @@ class _PopularPageState extends State<PopularPage> {
           // 双层氛围背景第一层：当前海报放大模糊铺满整页
           Positioned.fill(
             child: Observer(builder: (_) {
-              final list = popularController.currentTag == ''
-                  ? popularController.trendList
-                  : popularController.bangumiList;
+              final items = _heroItems();
               final src =
-                  list.isEmpty ? '' : (list.first.images['large'] ?? '');
+                  items.isEmpty ? '' : (items.first.images['large'] ?? '');
               return _DoubleAmbientBackground(src: src);
             }),
           ),
@@ -119,9 +143,10 @@ class _PopularPageState extends State<PopularPage> {
             controller: scrollController,
             slivers: [
           SliverToBoxAdapter(child: Observer(builder: (_) {
-            final list = popularController.currentTag == '' ? popularController.trendList : popularController.bangumiList;
-            if (list.isEmpty) return const SizedBox.shrink();
-            return _HeroPosterCarousel(items: list.take(6).toList());
+            final items = _heroItems();
+            if (items.isEmpty) return const SizedBox.shrink();
+            return _HeroPosterCarousel(
+                key: ValueKey('hero-$_posterColumn'), items: items);
           })),
           Observer(builder: (_) {
             if (popularController.currentTag == '') {
@@ -256,6 +281,35 @@ class _PopularPageState extends State<PopularPage> {
                 foregroundColor: Colors.white,
               ),
               icon: const Icon(Icons.settings_rounded),
+            ),
+            const SizedBox(width: 8),
+            // 右上角三个点：选哪个栏目的海报在顶部沉浸展示
+            KazumiMenuButton(
+              animated: true,
+              style: const MenuStyle(
+                  maximumSize: WidgetStatePropertyAll(Size(240, 420))),
+              menuChildren: [
+                const KazumiMenuItem(
+                  leadingIcon: Icon(Icons.image_rounded),
+                  onPressed: null,
+                  label: '海报展示栏目',
+                ),
+                for (final column in _posterColumns)
+                  KazumiMenuItem(
+                    selected: column == _posterColumn,
+                    onPressed: () => _setPosterColumn(column),
+                    label: column,
+                  ),
+              ],
+              builder: (context, toggle) => IconButton(
+                tooltip: '海报展示',
+                onPressed: toggle,
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black.withValues(alpha: 0.35),
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.more_vert_rounded),
+              ),
             ),
           ],
         ),
