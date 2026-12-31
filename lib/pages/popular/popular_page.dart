@@ -6,7 +6,8 @@ import 'package:kazumi/bean/widget/bangumi_mirror_error_widget.dart';
 import 'package:kazumi/bean/widget/kazumi_menu.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/pages/popular/popular_controller.dart';
-import 'package:kazumi/bean/card/bangumi_card.dart';
+import 'package:kazumi/request/apis/bangumi_api.dart';
+import 'package:kazumi/services/network/bangumi_acceleration.dart';
 import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
@@ -33,6 +34,34 @@ class _PopularPageState extends State<PopularPage> {
   late final ScrollController scrollController;
   PopularController get popularController => widget.controller;
 
+  // 星影榜单式：每个分类一行横排同类动漫
+  static const _rowTags = ['日常', '校园', '恋爱', '奇幻', '热血', '异世界', '搞笑', '悬疑'];
+  final Map<String, List<BangumiItem>> _rowItems = {};
+  bool _rowsLoading = false;
+
+  Future<void> _loadCategoryRows() async {
+    if (_rowsLoading || _rowItems.length >= _rowTags.length) return;
+    _rowsLoading = true;
+    for (final tag in _rowTags) {
+      if (!mounted) break;
+      if (_rowItems.containsKey(tag)) continue;
+      try {
+        final result =
+            BangumiAcceleration.current == BangumiAcceleration.mirror
+                ? await BangumiApi.getBangumiMirrorPopularSubjects(
+                    tag: tag, limit: 12)
+                : await BangumiApi.getBangumiList(rank: 1, tag: tag);
+        if (!mounted) break;
+        if (result.isNotEmpty) {
+          setState(() => _rowItems[tag] = result.take(12).toList());
+        }
+      } catch (_) {
+        // 单个分类失败不影响其他行
+      }
+    }
+    _rowsLoading = false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -43,6 +72,7 @@ class _PopularPageState extends State<PopularPage> {
     if (popularController.trendList.isEmpty) {
       popularController.queryBangumiByTrend();
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadCategoryRows());
   }
 
   @override
@@ -54,7 +84,8 @@ class _PopularPageState extends State<PopularPage> {
 
   void scrollListener() {
     popularController.scrollOffset = scrollController.offset;
-    if (scrollController.position.pixels >=
+    if (popularController.currentTag != '' &&
+        scrollController.position.pixels >=
             scrollController.position.maxScrollExtent - 200 &&
         !popularController.isLoadingMore) {
       KazumiLogger()
@@ -79,55 +110,64 @@ class _PopularPageState extends State<PopularPage> {
             if (list.isEmpty) return const SizedBox.shrink();
             return _HeroPosterCarousel(items: list.take(6).toList());
           })),
-          SliverToBoxAdapter(child: Observer(builder: (_) => _CategoryGroups(
-            currentTag: popularController.currentTag,
-            onSelect: _selectTag,
-          ))),
-          SliverToBoxAdapter(
-            child: Observer(
-              builder: (_) => AnimatedOpacity(
-                opacity: popularController.isLoadingMore ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 300),
-                child: popularController.isLoadingMore
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 4),
-                        child: LinearProgressIndicator(minHeight: 4),
-                      )
-                    : const SizedBox(height: 4),
-              ),
-            ),
-          ),
-          SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                  StyleString.cardSpace, 0, StyleString.cardSpace, 0),
-              sliver: Observer(builder: (_) {
-                if (popularController.isTimeOut) {
-                  return SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 400,
-                      child: BangumiMirrorErrorWidget(
-                        onRetry: () {
-                          if (popularController.trendList.isEmpty) {
-                            popularController.queryBangumiByTrend();
-                          } else {
-                            popularController.queryBangumiByTag();
-                          }
-                        },
-                        onSettingsReturned: () {
-                          if (mounted) {
-                            setState(() {});
-                          }
-                        },
-                      ),
+          Observer(builder: (_) {
+            if (popularController.currentTag == '') {
+              // 首页：分类一行横排（星影电影榜单式），图片在分类标题下面
+              return SliverList.list(children: [
+                if (popularController.trendList.isNotEmpty)
+                  _CategoryRow(
+                    title: '热门番组',
+                    items: popularController.trendList.take(12).toList(),
+                    onMore: () => _selectTag(''),
+                  ),
+                for (final tag in _rowTags)
+                  if ((_rowItems[tag] ?? const []).isNotEmpty)
+                    _CategoryRow(
+                      title: tag,
+                      items: _rowItems[tag]!,
+                      onMore: () => _selectTag(tag),
                     ),
-                  );
-                }
-                return contentGrid(
-                  (popularController.currentTag == '')
-                      ? popularController.trendList
-                      : popularController.bangumiList,
-                );
-              })),
+                if (_rowItems.isEmpty && popularController.trendList.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                const SizedBox(height: 96),
+              ]);
+            }
+            // 点进某个分类：该分类动漫两个一排、字大一点
+            return SliverMainAxisGroup(slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Text(popularController.currentTag,
+                      style: const TextStyle(
+                          fontSize: 24, fontWeight: FontWeight.w800)),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                    StyleString.cardSpace, 0, StyleString.cardSpace, 96),
+                sliver: Observer(builder: (_) {
+                  if (popularController.isTimeOut) {
+                    return SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 400,
+                        child: BangumiMirrorErrorWidget(
+                          onRetry: () =>
+                              popularController.queryBangumiByTag(),
+                          onSettingsReturned: () {
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ),
+                    );
+                  }
+                  return contentGrid(popularController.bangumiList);
+                }),
+              ),
+            ]);
+          }),
         ],
       ),
       floatingActionButton: FloatingActionButton(
@@ -139,35 +179,22 @@ class _PopularPageState extends State<PopularPage> {
   }
 
   Widget contentGrid(List<BangumiItem> bangumiList) {
-    int crossCount = 3;
-    if (MediaQuery.sizeOf(context).width > LayoutBreakpoint.compact['width']!) {
-      crossCount = 5;
-    }
-    if (MediaQuery.sizeOf(context).width > LayoutBreakpoint.medium['width']!) {
-      crossCount = 6;
-    }
-    return SliverPadding(
-      padding: const EdgeInsets.all(8),
-      sliver: SliverGrid(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          // 行间距
-          mainAxisSpacing: StyleString.cardSpace - 2,
-          // 列间距
-          crossAxisSpacing: StyleString.cardSpace,
-          // 列数
-          crossAxisCount: crossCount,
-          mainAxisExtent:
-              MediaQuery.of(context).size.width / crossCount / 0.65 +
-                  MediaQuery.textScalerOf(context).scale(32.0),
-        ),
-        delegate: SliverChildBuilderDelegate(
-          (BuildContext context, int index) {
-            return bangumiList.isNotEmpty
-                ? BangumiCardV(bangumiItem: bangumiList[index])
-                : null;
-          },
-          childCount: bangumiList.isNotEmpty ? bangumiList.length : 10,
-        ),
+    final width = MediaQuery.sizeOf(context).width;
+    int crossCount = 2;
+    if (width > LayoutBreakpoint.compact['width']!) crossCount = 4;
+    if (width > LayoutBreakpoint.medium['width']!) crossCount = 5;
+    final cardWidth = (width - 32 - (crossCount - 1) * 12) / crossCount;
+    return SliverGrid(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        mainAxisSpacing: 16,
+        crossAxisSpacing: 12,
+        crossAxisCount: crossCount,
+        mainAxisExtent: cardWidth / 0.65 + 82,
+      ),
+      delegate: SliverChildBuilderDelegate(
+        (BuildContext context, int index) =>
+            _BigAnimeCard(item: bangumiList[index]),
+        childCount: bangumiList.length,
       ),
     );
   }
@@ -345,6 +372,7 @@ class _PopularPageState extends State<PopularPage> {
         duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     popularController.setCurrentTag(selected);
     if (selected.isEmpty) {
+      _loadCategoryRows();
       popularController.clearBangumiList();
       if (popularController.trendList.isEmpty) {
         await popularController.queryBangumiByTrend();
@@ -520,54 +548,105 @@ class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
   }
 }
 
-/// 全部分类分组（照星影全部分类：分组标题 + 分类胶囊，点选切换）
-class _CategoryGroups extends StatelessWidget {
-  const _CategoryGroups({required this.currentTag, required this.onSelect});
-  final String currentTag;
-  final ValueChanged<String> onSelect;
-
-  static const _groups = <String, List<String>>{
-    '全部': [''],
-    '剧情': ['日常', '校园', '恋爱', '治愈'],
-    '冒险': ['奇幻', '热血', '异世界', '机战'],
-    '轻松': ['搞笑', '偶像', '百合', '后宫'],
-    '其他': ['原创', '悬疑', '轻改'],
-  };
+/// 分类一行横排（星影电影榜单式）：分类标题一行，下面横排同类动漫图片
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow(
+      {required this.title, required this.items, required this.onMore});
+  final String title;
+  final List<BangumiItem> items;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.only(top: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('全部分类',
-              style: theme.textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 10),
-          for (final entry in _groups.entries) ...[
-            Text(entry.key,
-                style: theme.textTheme.titleSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 10),
+            child: Row(
               children: [
-                for (final tag in entry.value)
-                  ChoiceChip(
-                    label: Text(tag.isEmpty ? '热门番组' : tag),
-                    selected: tag == currentTag,
-                    onSelected: (_) => onSelect(tag),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20)),
-                  ),
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 23, fontWeight: FontWeight.w800)),
+                ),
+                TextButton(
+                  onPressed: onMore,
+                  child: Text('查看全部 ›',
+                      style: TextStyle(
+                          fontSize: 15, color: theme.colorScheme.primary)),
+                ),
               ],
             ),
-            const SizedBox(height: 14),
-          ],
+          ),
+          SizedBox(
+            height: 314,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, i) => SizedBox(
+                width: 152,
+                child: _BigAnimeCard(item: items[i]),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 大图大字动漫卡：图片在上、标题评分在图片下面，字比原来大
+class _BigAnimeCard extends StatelessWidget {
+  const _BigAnimeCard({required this.item});
+  final BangumiItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = item.nameCn.isNotEmpty ? item.nameCn : item.name;
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => context.pushNamed('/info/', arguments: item),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 0.65,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: LayoutBuilder(
+                builder: (context, constraints) => NetworkImgLayer(
+                  src: item.images['large'] ?? '',
+                  width: constraints.maxWidth,
+                  height: constraints.maxHeight,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 17, fontWeight: FontWeight.w600, height: 1.25)),
+          const SizedBox(height: 3),
+          Text(
+            [
+              if (item.ratingScore > 0)
+                '★ ${item.ratingScore.toStringAsFixed(1)}',
+              if (item.airDate.isNotEmpty) item.airDate,
+            ].join('  ·  '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
         ],
       ),
     );
