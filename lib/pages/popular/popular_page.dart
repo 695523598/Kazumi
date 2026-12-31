@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -6,6 +7,7 @@ import 'package:kazumi/bean/widget/kazumi_menu.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/pages/popular/popular_controller.dart';
 import 'package:kazumi/bean/card/bangumi_card.dart';
+import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:window_manager/window_manager.dart';
@@ -72,6 +74,11 @@ class _PopularPageState extends State<PopularPage> {
         controller: scrollController,
         slivers: [
           buildSliverAppBar(),
+          SliverToBoxAdapter(child: Observer(builder: (_) {
+            final list = popularController.currentTag == '' ? popularController.trendList : popularController.bangumiList;
+            if (list.isEmpty) return const SizedBox.shrink();
+            return _HeroPosterCarousel(items: list.take(6).toList());
+          })),
           SliverToBoxAdapter(
             child: Observer(
               builder: (_) => AnimatedOpacity(
@@ -279,5 +286,170 @@ class _PopularPageState extends State<PopularPage> {
     } else {
       await popularController.queryBangumiByTag(type: 'init');
     }
+  }
+}
+
+/// 首页顶部沉浸大海报轮播（iOS 风格大圆角卡片）
+class _HeroPosterCarousel extends StatefulWidget {
+  const _HeroPosterCarousel({required this.items});
+  final List<BangumiItem> items;
+  @override
+  State<_HeroPosterCarousel> createState() => _HeroPosterCarouselState();
+}
+
+class _HeroPosterCarouselState extends State<_HeroPosterCarousel> {
+  final _pageController = PageController(viewportFraction: 0.92);
+  Timer? _timer;
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTimer();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    if (widget.items.length < 2) return;
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_pageController.hasClients) return;
+      final next = (_index + 1) % widget.items.length;
+      _pageController.animateToPage(next,
+          duration: const Duration(milliseconds: 600),
+          curve: Curves.easeInOut);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _HeroPosterCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.items.length != widget.items.length) _startTimer();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final height = (width * 0.92 * 0.62).clamp(220.0, 420.0);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 12),
+      child: Column(
+        children: [
+          SizedBox(
+            height: height,
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: widget.items.length,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (context, i) {
+                final item = widget.items[i];
+                final title = item.nameCn.isNotEmpty ? item.nameCn : item.name;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        NetworkImgLayer(
+                          src: item.images['large'] ?? '',
+                          width: width,
+                          height: height,
+                        ),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black87],
+                              stops: [0.45, 1.0],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 18,
+                          right: 18,
+                          bottom: 16,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 4),
+                              Text(
+                                [
+                                  if (item.ratingScore > 0)
+                                    '★ ${item.ratingScore.toStringAsFixed(1)}',
+                                  if (item.airDate.isNotEmpty) item.airDate,
+                                ].join('  ·  '),
+                                style: const TextStyle(
+                                    color: Colors.white70, fontSize: 13),
+                              ),
+                              if (item.summary.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(item.summary,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 13,
+                                        height: 1.35)),
+                              ],
+                            ],
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () => context.pushNamed('/info/',
+                                  arguments: item),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < widget.items.length; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: i == _index ? 20 : 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    color: i == _index
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context)
+                            .colorScheme
+                            .onSurface
+                            .withValues(alpha: 0.25),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
