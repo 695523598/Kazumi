@@ -535,7 +535,7 @@ class _InfoPageState extends State<InfoPage>
                 stretch: true,
                 centerTitle: false,
                 expandedHeight:
-                    620 + kTextTabBarHeight + kToolbarHeight + topOffset,
+                    720 + kTextTabBarHeight + kToolbarHeight + topOffset,
                 collapsedHeight: kTextTabBarHeight +
                     kToolbarHeight +
                     MediaQuery.paddingOf(context).top +
@@ -633,8 +633,8 @@ class _InfoHeaderBackground extends StatelessWidget {
   });
 
   static const double _downsample = 0.5;
-  static const double _blurSigma = 15.0;
-  static const double _opacity = 0.4;
+  static const double _blurSigma = 0.0;
+  static const double _opacity = 1.0;
   static const double _edgeBleed = 32.0;
   static const double _bottomFeatherHeight = 48.0;
 
@@ -779,10 +779,12 @@ class _XingYingDetailHeader extends StatelessWidget {
         .take(8)
         .toList();
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 艺术字标题：放在海报上面整行
+        // 沉浸大图留白：背景大图全屏铺满，内容压在下部
+        const SizedBox(height: 170),
+        // 艺术字标题
         ShaderMask(
           shaderCallback: (bounds) => const LinearGradient(
             begin: Alignment.topLeft,
@@ -795,6 +797,7 @@ class _XingYingDetailHeader extends StatelessWidget {
           ).createShader(bounds),
           child: Text(
             title,
+            textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
@@ -814,55 +817,20 @@ class _XingYingDetailHeader extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: NetworkImgLayer(
-                src: bangumiItem.images['large'] ?? '',
-                width: 144,
-                height: 210,
-                fadeInDuration: Duration.zero,
-                fadeOutDuration: Duration.zero,
-              ),
+        if (metaParts.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            metaParts.join(' · '),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (bangumiItem.nameCn != '' &&
-                      bangumiItem.name != bangumiItem.nameCn) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      bangumiItem.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  if (metaParts.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      metaParts.join(' · '),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  CollectButton.extend(
-                    bangumiItem: bangumiItem,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
+        ],
+        const SizedBox(height: 10),
+        CollectButton.extend(
+          bangumiItem: bangumiItem,
+          color: theme.colorScheme.onSurface,
         ),
         // 评分标：渐变玻璃，海报下面整行
         if ((showRating && bangumiItem.ratingScore > 0) ||
@@ -870,8 +838,9 @@ class _XingYingDetailHeader extends StatelessWidget {
             bangumiItem.votes > 0) ...[
           const SizedBox(height: 14),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               if (showRating && bangumiItem.ratingScore > 0)
                 _ratingBadge(
@@ -895,8 +864,9 @@ class _XingYingDetailHeader extends StatelessWidget {
         if (tags.isNotEmpty) ...[
           const SizedBox(height: 14),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               for (var i = 0; i < tags.length; i++)
                 Container(
@@ -932,7 +902,7 @@ class _XingYingDetailHeader extends StatelessWidget {
                 icon: const Icon(Icons.play_arrow_rounded),
                 label: const Text('开始观看'),
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(50),
+                  minimumSize: const Size.fromHeight(56),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(999),
                   ),
@@ -955,6 +925,33 @@ class _XingYingDetailHeader extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 12),
+        // 选集：打开选源/选集弹层（真实集数在弹层里）
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: isLoading ? null : onPlay,
+            icon: const Icon(Icons.list_rounded, size: 19),
+            label: const Text('选集 ›'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+              textStyle:
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        if (bangumiItem.summary.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Text(
+            bangumiItem.summary,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+          ),
+        ],
       ],
     );
   }
