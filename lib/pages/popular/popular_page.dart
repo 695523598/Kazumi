@@ -178,7 +178,10 @@ class _PopularPageState extends State<PopularPage> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Text(popularController.currentTag,
+                  child: Text(
+                      popularController.currentTag == '中国'
+                          ? '国漫'
+                          : popularController.currentTag,
                       style: const TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
@@ -232,11 +235,16 @@ class _PopularPageState extends State<PopularPage> {
                   style: const MenuStyle(
                       maximumSize: WidgetStatePropertyAll(Size(240, 350))),
                   menuChildren: [
-                    for (final tag in ['', ...defaultAnimeTags])
+                    // 左上角分类选择：国漫走「中国」标签，显示国漫
+                    for (final entry in <(String, String)>[
+                      ('热门番组', ''),
+                      ('国漫', '中国'),
+                      for (final tag in defaultAnimeTags) (tag, tag),
+                    ])
                       KazumiMenuItem(
-                        label: tag.isEmpty ? '热门番组' : tag,
-                        selected: tag == popularController.currentTag,
-                        onPressed: () => _selectTag(tag),
+                        label: entry.$1,
+                        selected: entry.$2 == popularController.currentTag,
+                        onPressed: () => _selectTag(entry.$2),
                       ),
                   ],
                   builder: (context, toggle) => InkWell(
@@ -256,7 +264,11 @@ class _PopularPageState extends State<PopularPage> {
                               size: 18, color: theme.colorScheme.primary),
                           const SizedBox(width: 6),
                           Text(
-                            isTrend ? '热门番组' : popularController.currentTag,
+                            isTrend
+                                ? '热门番组'
+                                : popularController.currentTag == '中国'
+                                    ? '国漫'
+                                    : popularController.currentTag,
                             style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
