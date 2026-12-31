@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8fb3"/><stop offset=".55" stop-color="#a78bfa"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs>
+<rect width="1200" height="630" fill="#fff7fb"/>
+<circle cx="980" cy="110" r="180" fill="#ffe4ef"/><circle cx="150" cy="540" r="160" fill="#e0f2fe"/>
+<rect x="110" y="110" width="410" height="410" rx="92" fill="url(#g)"/>
+<path d="M315 165l34 92 97 3-77 60 27 94-81-55-81 55 27-94-77-60 97-3z" fill="#fff"/>
+<path d="M275 455c55-38 80-38 135 0" stroke="#fff" stroke-width="18" stroke-linecap="round" fill="none"/>
+<text x="590" y="300" font-family="sans-serif" font-size="118" font-weight="800" fill="#312e81">星漫</text>
+<text x="595" y="375" font-family="sans-serif" font-size="38" fill="#6b7280">安卓动漫播放器 · iOS 风格</text>
+<text x="595" y="435" font-family="sans-serif" font-size="32" fill="#9ca3af">沉浸大海报 · 全部分类 · arm64-v8a</text>
+</svg>
