@@ -12,6 +12,7 @@ import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/utils/search_parser.dart';
 
 class PopularPage extends StatefulWidget {
   const PopularPage({
@@ -33,6 +34,58 @@ class _PopularPageState extends State<PopularPage> {
   static const _rowTags = ['日常', '校园', '恋爱', '奇幻', '热血', '异世界', '搞笑', '悬疑'];
   final Map<String, List<BangumiItem>> _rowItems = {};
   bool _rowsLoading = false;
+
+  // 排行榜：周榜走 Bangumi 趋势（复用 trendList），月榜/国漫榜单独拉
+  final Map<String, List<BangumiItem>> _rankItems = {};
+  bool _ranksLoading = false;
+
+  String _fmtDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _loadRankings() async {
+    if (_ranksLoading) return;
+    _ranksLoading = true;
+    final mirror =
+        BangumiAcceleration.current == BangumiAcceleration.mirror;
+    // 月排行榜：近 30 天开播、按热度排（镜像模式无日期搜索，取热门下一页）
+    if (!_rankItems.containsKey('月排行榜')) {
+      try {
+        List<BangumiItem> result;
+        if (mirror) {
+          result = await BangumiApi.getBangumiMirrorPopularSubjects(
+              limit: 12, offset: 24);
+        } else {
+          final now = DateTime.now();
+          final page = await BangumiApi.bangumiSearch(
+            '',
+            limit: 12,
+            sort: 'heat',
+            dateRange: SearchDateRange(
+              start: _fmtDate(now.subtract(const Duration(days: 30))),
+              end: _fmtDate(now.add(const Duration(days: 7))),
+            ),
+          );
+          result = page?.items ?? const [];
+        }
+        if (mounted && result.isNotEmpty) {
+          setState(() => _rankItems['月排行榜'] = result.take(12).toList());
+        }
+      } catch (_) {}
+    }
+    // 国漫排行榜：中国标签、按 Bangumi 排名排
+    if (!_rankItems.containsKey('国漫排行榜')) {
+      try {
+        final result = mirror
+            ? await BangumiApi.getBangumiMirrorPopularSubjects(
+                tag: '中国', limit: 12)
+            : await BangumiApi.getBangumiList(rank: 0, tag: '中国');
+        if (mounted && result.isNotEmpty) {
+          setState(() => _rankItems['国漫排行榜'] = result.take(12).toList());
+        }
+      } catch (_) {}
+    }
+    _ranksLoading = false;
+  }
 
   Future<void> _loadCategoryRows() async {
     if (_rowsLoading || _rowItems.length >= _rowTags.length) return;
@@ -67,7 +120,10 @@ class _PopularPageState extends State<PopularPage> {
     if (popularController.trendList.isEmpty) {
       popularController.queryBangumiByTrend();
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadCategoryRows());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadRankings();
+      _loadCategoryRows();
+    });
   }
 
   @override
@@ -127,6 +183,24 @@ class _PopularPageState extends State<PopularPage> {
                     title: '推荐',
                     items: popularController.trendList.take(12).toList(),
                     onMore: () => _selectTag(''),
+                  ),
+                if (popularController.trendList.isNotEmpty)
+                  _RankingRow(
+                    title: '周排行榜',
+                    subtitle: 'Bangumi 热门趋势 TOP',
+                    items: popularController.trendList.take(10).toList(),
+                  ),
+                if ((_rankItems['月排行榜'] ?? const []).isNotEmpty)
+                  _RankingRow(
+                    title: '月排行榜',
+                    subtitle: '近 30 天开播热度 TOP',
+                    items: _rankItems['月排行榜']!,
+                  ),
+                if ((_rankItems['国漫排行榜'] ?? const []).isNotEmpty)
+                  _RankingRow(
+                    title: '国漫排行榜',
+                    subtitle: '国漫 Bangumi 排名 TOP',
+                    items: _rankItems['国漫排行榜']!,
                   ),
                 for (final tag in _rowTags)
                   if ((_rowItems[tag] ?? const []).isNotEmpty)
@@ -285,6 +359,7 @@ class _PopularPageState extends State<PopularPage> {
         duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     popularController.setCurrentTag(selected);
     if (selected.isEmpty) {
+      _loadRankings();
       _loadCategoryRows();
       popularController.clearBangumiList();
       if (popularController.trendList.isEmpty) {
@@ -609,6 +684,177 @@ class _CategoryRow extends StatelessWidget {
                 child: _BigAnimeCard(item: items[i]),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// 排行榜一行横排（星影榜单卡式）：标题+副标题，下面横排带名次的榜单卡，
+/// 前三名金/银/铜描边 + 大名次数字，点卡进详情。
+class _RankingRow extends StatelessWidget {
+  const _RankingRow(
+      {required this.title, required this.subtitle, required this.items});
+  final String title;
+  final String subtitle;
+  final List<BangumiItem> items;
+
+  static const _medalColors = [
+    Color(0xFFFFC94D),
+    Color(0xFFCFD8DC),
+    Color(0xFFFF8A65),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const Icon(Icons.emoji_events_rounded,
+                    size: 24, color: Color(0xFFFFC94D)),
+                const SizedBox(width: 6),
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12, color: Colors.white54)),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 372,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, i) => SizedBox(
+                width: 178,
+                child: _RankingCard(item: items[i], rankIndex: i),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RankingCard extends StatelessWidget {
+  const _RankingCard({required this.item, required this.rankIndex});
+  final BangumiItem item;
+  final int rankIndex;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = item.nameCn.isNotEmpty ? item.nameCn : item.name;
+    final medal = rankIndex < 3
+        ? _RankingRow._medalColors[rankIndex]
+        : Colors.white24;
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => context.pushNamed('/info/', arguments: item),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 0.65,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                          color: medal,
+                          width: rankIndex < 3 ? 2.5 : 1),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => NetworkImgLayer(
+                          src: item.images['large'] ?? '',
+                          width: constraints.maxWidth,
+                          height: constraints.maxHeight,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // 大名次数字压海报左下
+                Positioned(
+                  left: 6,
+                  bottom: 2,
+                  child: Text(
+                    '${rankIndex + 1}',
+                    style: TextStyle(
+                      fontSize: rankIndex < 3 ? 44 : 34,
+                      height: 1,
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      color: rankIndex < 3 ? medal : Colors.white,
+                      shadows: const [
+                        Shadow(
+                            color: Color(0xCC000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 2)),
+                      ],
+                    ),
+                  ),
+                ),
+                if (item.ratingScore > 0)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text('★ ${item.ratingScore.toStringAsFixed(1)}',
+                          style: const TextStyle(
+                              color: Color(0xFFFFC94D),
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
+                  color: Colors.white)),
+          const SizedBox(height: 3),
+          Text(
+            item.rank > 0 ? 'Bangumi TOP ${item.rank}' : item.airDate,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: Colors.white60),
           ),
         ],
       ),
