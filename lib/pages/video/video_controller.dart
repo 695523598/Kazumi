@@ -133,6 +133,9 @@ abstract class _VideoPageController with Store implements Disposable {
 
   String src = '';
 
+  /// 自动选择的最合适线路下标（在线播放，无进度时使用）。
+  int initialRoad = 0;
+
   @observable
   var roadList = ObservableList<Road>();
 
@@ -164,6 +167,10 @@ abstract class _VideoPageController with Store implements Disposable {
         src = args.src;
         roadList.clear();
         roadList.addAll(args.roads);
+        initialRoad = args.roads.isEmpty
+            ? 0
+            : args.initialRoad.clamp(0, args.roads.length - 1);
+        resetEpisodeState(episode: 1, road: initialRoad);
       case OfflineVideoPlaybackArgs():
         _initForOfflinePlayback(
           bangumiItem: args.bangumiItem,

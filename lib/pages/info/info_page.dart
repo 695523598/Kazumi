@@ -527,8 +527,9 @@ class _InfoPageState extends State<InfoPage>
                 toolbarHeight: kToolbarHeight + topOffset,
                 stretch: true,
                 centerTitle: false,
+                // 海报不要太大：头高 720 收至 540，播放钮/选集一屏可见。
                 expandedHeight:
-                    720 + kTextTabBarHeight + kToolbarHeight + topOffset,
+                    540 + kTextTabBarHeight + kToolbarHeight + topOffset,
                 collapsedHeight: kTextTabBarHeight +
                     kToolbarHeight +
                     MediaQuery.paddingOf(context).top +
@@ -815,8 +816,8 @@ class _XingYingDetailHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 沉浸大图留白：背景大图全屏铺满，内容压在下部
-        const SizedBox(height: 170),
+        // 沉浸大图留白（海报不要太大）：内容压在下部
+        const SizedBox(height: 56),
         // 艺术字标题
         ShaderMask(
           shaderCallback: (bounds) => const LinearGradient(

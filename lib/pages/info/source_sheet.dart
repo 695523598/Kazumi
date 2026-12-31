@@ -14,6 +14,7 @@ import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/split_list_row.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
+import 'package:kazumi/modules/roads/road_module.dart';
 import 'package:kazumi/modules/search/plugin_search_module.dart';
 import 'package:kazumi/pages/collect/collect_controller.dart';
 import 'package:kazumi/pages/info/info_controller.dart';
@@ -48,6 +49,8 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
   final Map<String, String> _sourceKeywords = {};
 
   late final String _keyword;
+  bool _autoPickCancelled = false;
+  bool _autoPickDone = false;
   late final PluginSearchService _searchService;
   late final _SourceCaptchaFlow _captchaFlow;
 
@@ -64,7 +67,176 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
       onVerified: _showVerifiedResult,
       onCancelled: (plugin) => _retry(plugin.name),
     );
-    _searchService.queryAllSource(_keyword);
+    unawaited(_autoPickBestSource(_searchService.queryAllSource(_keyword)));
+  }
+
+  /// 星漫：播放时自动选择最合适的源。
+  /// 等各规则搜完（最多等 8 秒，出现片名完全对上的提前选），
+  /// 按片名匹配度/季号/是否特典剧场版/返回速度打分，选最高分直接播；
+  /// 打开失败自动换下一个候选（最多试 3 个），都不行就留在列表手动选。
+  Future<void> _autoPickBestSource(Future<void> searchDone) async {
+    var settled = false;
+    unawaited(searchDone.whenComplete(() => settled = true));
+    final startedAt = DateTime.now();
+    while (mounted && !_autoPickCancelled && !_autoPickDone) {
+      final elapsed = DateTime.now().difference(startedAt);
+      final best = _rankedCandidates();
+      final allSettled = settled ||
+          _pluginsController.pluginList.every((plugin) =>
+              (widget.infoController.pluginSearchStatus[plugin.name] ??
+                      PluginSearchStatus.pending) !=
+                  PluginSearchStatus.pending);
+      if (allSettled ||
+          elapsed > const Duration(seconds: 8) ||
+          (elapsed > const Duration(milliseconds: 2500) &&
+              best.isNotEmpty &&
+              best.first.score >= 95)) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    if (!mounted || _autoPickCancelled || _autoPickDone) return;
+    final candidates = _rankedCandidates()
+        .where((candidate) => candidate.score >= 45)
+        .take(3)
+        .toList();
+    if (candidates.isEmpty) return;
+    _autoPickDone = true;
+    for (final candidate in candidates) {
+      if (!mounted || _autoPickCancelled) return;
+      KazumiDialog.showToast(
+          message: '已自动选择最合适的源：${candidate.pluginName}');
+      final opened = await _openSearchItem(
+          candidate.pluginName, candidate.item,
+          auto: true);
+      if (opened) return;
+    }
+    _autoPickDone = false;
+    if (mounted) {
+      KazumiDialog.showToast(message: '自动选择的源打不开，请手动选一个');
+    }
+  }
+
+  List<({String pluginName, SearchItem item, double score})>
+      _rankedCandidates() {
+    final item = widget.infoController.bangumiItem;
+    final targets = <String>{
+      item.nameCn,
+      item.name,
+      ...item.alias,
+    }.where((name) => name.trim().isNotEmpty).toList();
+    final pluginOrder = <String, int>{
+      for (var i = 0; i < _pluginsController.pluginList.length; i++)
+        _pluginsController.pluginList[i].name: i,
+    };
+    final seen = <String>{};
+    final ranked =
+        <({String pluginName, SearchItem item, double score})>[];
+    final responses = widget.infoController.pluginSearchResponseList;
+    for (var r = 0; r < responses.length; r++) {
+      final response = responses[r];
+      for (final result in response.data) {
+        if (!seen.add('${response.pluginName}|${result.src}')) continue;
+        var score = _titleScore(result.name, targets);
+        // 先返回的源通常更快；规则顺序靠前的优先。
+        score += (responses.length - r).clamp(0, 10) * 0.6;
+        score += ((pluginOrder.length -
+                    (pluginOrder[response.pluginName] ?? pluginOrder.length))
+                .clamp(0, 10)) *
+            0.4;
+        ranked.add(
+            (pluginName: response.pluginName, item: result, score: score));
+      }
+    }
+    ranked.sort((a, b) => b.score.compareTo(a.score));
+    return ranked;
+  }
+
+  String _normalizeTitle(String text) => text
+      .toLowerCase()
+      .replaceAll(RegExp(r'[\s\-_:：·・.,，。!！?？~～/\|()（）\[\]【】「」『』《》<>]'), '');
+
+  int? _seasonOf(String normalized) {
+    final cn = RegExp(r'第([一二三四五六七八九十0-9]+)季').firstMatch(normalized);
+    if (cn != null) {
+      const digits = {
+        '一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
+        '六': 6, '七': 7, '八': 8, '九': 9, '十': 10,
+      };
+      return digits[cn.group(1)] ?? int.tryParse(cn.group(1)!);
+    }
+    final en = RegExp(r'(?:season|s)([0-9]+)').firstMatch(normalized);
+    return en == null ? null : int.tryParse(en.group(1)!);
+  }
+
+  double _titleScore(String candidate, List<String> targets) {
+    final name = _normalizeTitle(candidate);
+    if (name.isEmpty) return -100;
+    var best = 0.0;
+    for (final target in targets) {
+      final wanted = _normalizeTitle(target);
+      if (wanted.isEmpty) continue;
+      double score;
+      if (name == wanted) {
+        score = 100;
+      } else if (name.startsWith(wanted)) {
+        score = 86;
+      } else if (name.contains(wanted)) {
+        score = 76;
+      } else if (wanted.contains(name) && name.length >= 3) {
+        score = 55;
+      } else {
+        // 逐字重合率兜底，避免完全对不上还被选中。
+        final wantedChars = wanted.split('').toSet();
+        final hit = name.split('').where(wantedChars.contains).length;
+        score = name.isEmpty ? 0 : hit / name.length * 40;
+      }
+      // 名字越接近目标长度越好，长尾巴多半是别的版本。
+      score -= (name.length - wanted.length).abs().clamp(0, 20) * 0.5;
+      if (score > best) best = score;
+    }
+    final targetText = targets.map(_normalizeTitle).join('|');
+    for (final marker in const [
+      '剧场版', '电影', '特典', '花絮', '预告', 'ova', 'oad', 'sp', '合集', '解说',
+    ]) {
+      if (name.contains(marker) && !targetText.contains(marker)) {
+        best -= 35;
+      }
+    }
+    final candidateSeason = _seasonOf(name);
+    final targetSeason = _seasonOf(targetText);
+    if (candidateSeason != null && targetSeason != null) {
+      if (candidateSeason != targetSeason) best -= 45;
+    } else if (candidateSeason != null && candidateSeason > 1) {
+      best -= 15;
+    }
+    return best;
+  }
+
+  /// 星漫：线路自动选最合适的——集数全、清晰度高、正片优先。
+  int _bestRoadIndex(List<Road> roads) {
+    var bestIndex = 0;
+    var bestScore = double.negativeInfinity;
+    for (var i = 0; i < roads.length; i++) {
+      final road = roads[i];
+      if (road.data.isEmpty) continue;
+      final name = road.name.toLowerCase();
+      var score = road.data.length.clamp(0, 60) * 2.0;
+      for (final good in const ['1080', '蓝光', '原画', '高清', '正片', '官方', 'hd']) {
+        if (name.contains(good)) score += 18;
+      }
+      if (name.contains('720')) score += 8;
+      for (final bad in const ['预告', '特典', '花絮', '标清', '流畅', '解说']) {
+        if (name.contains(bad)) score -= 50;
+      }
+      if (road.identifier.any((label) => label.contains('集'))) score += 6;
+      score -= i * 0.5;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
   }
 
   @override
@@ -119,8 +291,11 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
     if (mounted) KazumiDialog.showToast(message: '无法打开浏览器，请稍后重试');
   }
 
-  Future<void> _openSearchItem(String name, SearchItem searchItem) async {
-    if (dialogs.isRunning) return;
+  Future<bool> _openSearchItem(String name, SearchItem searchItem,
+      {bool auto = false}) async {
+    if (!auto) _autoPickCancelled = true;
+    if (dialogs.isRunning) return false;
+    var opened = false;
     final plugin = _pluginFor(name);
     await dialogs.run((task) async {
       final cancelToken = RuleCancelToken();
@@ -132,6 +307,8 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
             plugin.queryChapterRoads(searchItem.src, cancelToken: cancelToken),
       );
       if (roads.isEmpty) throw ChapterErrorException(plugin.name);
+      final bestRoad = _bestRoadIndex(roads);
+      opened = true;
       task.withContext((context) => context.pushNamed(
             '/video/',
             arguments: OnlineVideoPlaybackArgs(
@@ -140,12 +317,16 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
               title: searchItem.name,
               src: searchItem.src,
               roads: roads,
+              initialRoad: bestRoad,
             ),
           ));
     }, onError: (error, stackTrace) {
       KazumiLogger().w('SourceSheet: failed to query playlist', error: error);
-      KazumiDialog.showToast(message: '未能获取播放列表，请重试或选择其他结果');
+      if (!auto) {
+        KazumiDialog.showToast(message: '未能获取播放列表，请重试或选择其他结果');
+      }
     });
+    return opened;
   }
 
   void _showAliasPicker(String pluginName) {

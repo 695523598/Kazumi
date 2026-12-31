@@ -6,12 +6,10 @@ import 'package:scrollview_observer/scrollview_observer.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/split_list_row.dart';
-import 'package:kazumi/bean/widget/split_list_selector.dart';
 import 'package:kazumi/bean/widget/tonal_card.dart';
 import 'package:kazumi/modules/download/download_module.dart';
 import 'package:kazumi/modules/roads/road_module.dart';
 import 'package:kazumi/pages/video/episode_range_strip.dart';
-import 'package:kazumi/pages/video/episode_road_picker.dart';
 import 'package:kazumi/pages/video/player_panel_layout.dart';
 import 'package:kazumi/utils/episode_url.dart';
 
@@ -175,21 +173,6 @@ class EpisodeSelectionPanelState extends State<EpisodeSelectionPanel>
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
-  Future<void> _showRoadPicker() async {
-    if (dialogs.isRunning || widget.roads.length <= 1) return;
-    await dialogs.run((task) async {
-      final selected = await task.showSheet<int>(
-        maxHeightFactor: 0.72,
-        builder: (context) => EpisodeRoadPickerSheet(
-          roads: widget.roads,
-          roadName: _roadName,
-          visibleRoad: _visibleRoad,
-        ),
-      );
-      _selectRoad(selected);
-    });
-  }
-
   void _selectRange(int index) {
     if (_selectedRangeIndex == index) return;
     setState(() => _selectedRangeIndex = index);
@@ -327,16 +310,82 @@ class EpisodeSelectionPanelState extends State<EpisodeSelectionPanel>
                               ),
                             ),
                           ),
-                          if (widget.roads.length > 1) ...[
+                          if (widget.roads.isNotEmpty) ...[
                             const SizedBox(height: 12),
-                            SplitListSelectorCard(
-                              leading: const Icon(Icons.alt_route_rounded),
-                              title: _roadName(_visibleRoad),
-                              titleMaxLines: 1,
-                              subtitle: '播放线路 · 共 ${widget.roads.length} 条',
-                              semanticsLabel:
-                                  '切换播放线路，当前 ${_roadName(_visibleRoad)}，共 ${widget.roads.length} 条线路',
-                              onTap: _showRoadPicker,
+                            // 星影式线路：播放旁边横排线路名，点一下同集切线，
+                            // 当前线路粉色胶囊高亮，不再点开弹层选。
+                            SizedBox(
+                              height: 38,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: widget.roads.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (context, index) {
+                                  final selected =
+                                      index == widget.selectedRoad;
+                                  final roadCount =
+                                      widget.roads[index].data.length;
+                                  return Semantics(
+                                    button: true,
+                                    selected: selected,
+                                    label:
+                                        '线路 ${_roadName(index)}，共 $roadCount 集',
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(19),
+                                      onTap: () {
+                                        _selectRoad(index);
+                                        if (index != widget.selectedRoad &&
+                                            roadCount > 0) {
+                                          final episode = widget
+                                              .selectedEpisode
+                                              .clamp(1, roadCount);
+                                          widget.onEpisodeSelected(
+                                              episode, index);
+                                        }
+                                      },
+                                      child: Container(
+                                        alignment: Alignment.center,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 14),
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(19),
+                                          gradient: selected
+                                              ? const LinearGradient(colors: [
+                                                  Color(0xFFFF7BAC),
+                                                  Color(0xFFFFB199),
+                                                ])
+                                              : null,
+                                          color: selected
+                                              ? null
+                                              : colors.surfaceContainerHighest
+                                                  .withValues(alpha: 0.55),
+                                          border: Border.all(
+                                            color: selected
+                                                ? Colors.transparent
+                                                : colors.outlineVariant
+                                                    .withValues(alpha: 0.5),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '${_roadName(index)} · $roadCount集',
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: selected
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: selected
+                                                ? const Color(0xFF5B1030)
+                                                : colors.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
                           ],
                         ],
