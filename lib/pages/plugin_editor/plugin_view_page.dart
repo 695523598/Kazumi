@@ -26,6 +26,14 @@ import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/plugin/plugin_import_parser.dart';
 import 'package:material_new_shapes/material_new_shapes.dart';
 
+enum _RuleHealthStatus { ok, fixable, broken }
+
+class _RuleHealth {
+  const _RuleHealth(this.status, this.reason);
+  final _RuleHealthStatus status;
+  final String reason;
+}
+
 class PluginViewPage extends StatefulWidget {
   const PluginViewPage({super.key, required this.controller});
   final PluginsController controller;
@@ -43,6 +51,9 @@ class _PluginViewPageState extends State<PluginViewPage> {
   bool _updating = false;
   bool _deleting = false;
   bool _catalogFailed = false;
+  bool _checking = false;
+  bool _hideBroken = false;
+  Map<String, _RuleHealth> _health = {};
   String? _detailName;
 
   @override
@@ -76,6 +87,153 @@ class _PluginViewPageState extends State<PluginViewPage> {
         _catalogFailed = !_controller.isPluginCatalogFresh;
       });
     }
+  }
+
+  /// 通用规则体检：只查用户已装规则的结构、站点连通和仓库版本，
+  /// 不内置任何片源规则，也不实际搜片。
+  Future<void> _checkHealth() async {
+    final plugins = _controller.pluginList.toList();
+    if (_checking || plugins.isEmpty) return;
+    setState(() => _checking = true);
+    try {
+      await _controller.ensurePluginCatalog();
+      if (mounted) setState(() => _catalogFailed = false);
+    } catch (_) {
+      if (mounted) setState(() => _catalogFailed = true);
+    }
+    final keyCounts = <String, int>{};
+    for (final plugin in plugins) {
+      final key = pluginNameKey(plugin.name);
+      keyCounts[key] = (keyCounts[key] ?? 0) + 1;
+    }
+    final results = <String, _RuleHealth>{};
+    var nextIndex = 0;
+    Future<void> worker() async {
+      while (nextIndex < plugins.length) {
+        final plugin = plugins[nextIndex++];
+        results[pluginNameKey(plugin.name)] =
+            await _checkOne(plugin, (keyCounts[pluginNameKey(plugin.name)] ?? 0) > 1);
+      }
+    }
+    final workerCount = plugins.length < 4 ? plugins.length : 4;
+    await Future.wait(List.generate(workerCount, (_) => worker()));
+    if (!mounted) return;
+    final broken =
+        results.values.where((h) => h.status == _RuleHealthStatus.broken).length;
+    final fixable =
+        results.values.where((h) => h.status == _RuleHealthStatus.fixable).length;
+    setState(() {
+      _health = results;
+      _checking = false;
+      // 体检出失效规则先在列表里隐藏，可在结果卡里切回显示或一键清理。
+      _hideBroken = broken > 0;
+    });
+    KazumiDialog.showToast(
+        message: '体检完成：正常 ${results.length - broken - fixable} 条，'
+            '可更新修复 $fixable 条，失效 $broken 条');
+  }
+
+  Future<_RuleHealth> _checkOne(Plugin plugin, bool duplicate) async {
+    final updatable = _controller.pluginUpdateStatus(plugin) ==
+        PluginUpdateAvailability.updatable;
+    _RuleHealth verdict(String reason) => _RuleHealth(
+        updatable ? _RuleHealthStatus.fixable : _RuleHealthStatus.broken,
+        updatable ? '$reason，可更新修复' : reason);
+    final problems = <String>[];
+    if (plugin.name.trim().isEmpty) problems.add('规则名为空');
+    if (duplicate) problems.add('规则名重复');
+    final apiLevel = int.tryParse(plugin.api);
+    if (apiLevel == null) {
+      problems.add('接口版本无效');
+    } else if (plugin.requiresNewerClient) {
+      problems.add('需要更高版本客户端');
+    }
+    final uri = Uri.tryParse(plugin.baseUrl.trim());
+    if (uri == null ||
+        !(uri.scheme == 'http' || uri.scheme == 'https') ||
+        uri.host.isEmpty) {
+      problems.add('站点地址无效');
+    }
+    if (plugin.usesApiSearch) {
+      if (plugin.searchApiConfig.request.url.trim().isEmpty) {
+        problems.add('搜索接口为空');
+      }
+    } else if (plugin.searchURL.trim().isEmpty ||
+        plugin.searchList.trim().isEmpty ||
+        plugin.searchName.trim().isEmpty ||
+        plugin.searchResult.trim().isEmpty) {
+      problems.add('搜索规则不完整');
+    }
+    if (plugin.chapterMode == 'api') {
+      if (plugin.chapterApiConfig.request.url.trim().isEmpty) {
+        problems.add('选集接口为空');
+      }
+    } else if (plugin.chapterRoads.trim().isEmpty ||
+        plugin.chapterResult.trim().isEmpty) {
+      problems.add('选集规则不完整');
+    }
+    if (problems.isNotEmpty) return verdict(problems.join('、'));
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri!).timeout(const Duration(seconds: 6));
+      request.followRedirects = true;
+      request.headers.set(HttpHeaders.userAgentHeader,
+          plugin.userAgent.isEmpty ? 'Mozilla/5.0' : plugin.userAgent);
+      final response = await request.close().timeout(const Duration(seconds: 6));
+      final status = response.statusCode;
+      await response.drain<void>().timeout(const Duration(seconds: 3),
+          onTimeout: () {});
+      if (status == 404 || status == 410 || status >= 500) {
+        return verdict('站点返回 $status');
+      }
+      // 401/403/429 等说明站点还活着（可能有人机验证），不算失效。
+      return updatable
+          ? const _RuleHealth(_RuleHealthStatus.fixable, '有新版可更新')
+          : const _RuleHealth(_RuleHealthStatus.ok, '站点可达');
+    } catch (_) {
+      return verdict('站点连不上');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  List<Plugin> _pluginsWithHealth(_RuleHealthStatus status) => [
+        for (final plugin in _controller.pluginList)
+          if (_health[pluginNameKey(plugin.name)]?.status == status) plugin,
+      ];
+
+  /// 能通过规则仓库更新修复的，走仓库更新，修完自动复检。
+  Future<void> _repairFixable() async {
+    final fixable = _pluginsWithHealth(_RuleHealthStatus.fixable);
+    if (fixable.isEmpty || _checking || _updating) return;
+    setState(() => _updating = true);
+    for (final plugin in fixable) {
+      await updatePluginWithFeedback(_controller, plugin.name,
+          installing: false);
+    }
+    if (!mounted) return;
+    setState(() => _updating = false);
+    await _checkHealth();
+  }
+
+  Future<void> _cleanBroken() async {
+    final broken = _pluginsWithHealth(_RuleHealthStatus.broken);
+    if (broken.isEmpty || _deleting) return;
+    final names = broken.map((plugin) => plugin.name).toSet();
+    if (!await confirmRuleDeletion(context, names) || !mounted) return;
+    setState(() => _deleting = true);
+    final removed = await removePluginsWithFeedback(_controller, names);
+    if (!mounted) return;
+    setState(() {
+      _deleting = false;
+      if (removed) {
+        _health = Map.of(_health)
+          ..removeWhere((key, _) => names.map(pluginNameKey).contains(key));
+        if (_pluginsWithHealth(_RuleHealthStatus.broken).isEmpty) {
+          _hideBroken = false;
+        }
+      }
+    });
   }
 
   Future<void> _importFromClipboard() async {
@@ -200,10 +358,15 @@ class _PluginViewPageState extends State<PluginViewPage> {
     final query = _search.text.trim().toLowerCase();
     final visible = all
         .where((plugin) =>
-            plugin.name.toLowerCase().contains(query) ||
-            plugin.baseUrl.toLowerCase().contains(query))
+            (plugin.name.toLowerCase().contains(query) ||
+                pluginDisplayName(plugin.name).contains(query) ||
+                plugin.baseUrl.toLowerCase().contains(query)) &&
+            !(_hideBroken &&
+                _health[pluginNameKey(plugin.name)]?.status ==
+                    _RuleHealthStatus.broken))
         .toList();
-    final canReorder = query.isEmpty && !_selecting;
+    final canReorder =
+        query.isEmpty && !_selecting && visible.length == all.length;
     return Scaffold(
       floatingActionButtonLocation: _selecting
           ? FloatingActionButtonLocation.centerFloat
@@ -253,6 +416,13 @@ class _PluginViewPageState extends State<PluginViewPage> {
           actions: [
             if (!_searching && all.isNotEmpty) ...[
               IconButton(
+                tooltip: '规则体检',
+                onPressed: _checking ? null : _checkHealth,
+                icon: _checking
+                    ? const LoadingIndicator(size: 20)
+                    : const Icon(Icons.monitor_heart_rounded),
+              ),
+              IconButton(
                 tooltip: '搜索规则',
                 onPressed: () => setState(() => _searching = true),
                 icon: const Icon(Icons.search_rounded),
@@ -281,6 +451,8 @@ class _PluginViewPageState extends State<PluginViewPage> {
                   ),
           ),
         ),
+        if (_health.isNotEmpty && !_searching)
+          SliverToBoxAdapter(child: _buildHealthCard()),
         if (visible.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
@@ -297,8 +469,21 @@ class _PluginViewPageState extends State<PluginViewPage> {
                       ),
                     ],
                   )
-                : const GeneralEmptyState(
-                    icon: Icons.search_off_rounded, title: '没有匹配的规则'),
+                : _hideBroken && query.isEmpty
+                    ? GeneralEmptyState(
+                        icon: Icons.visibility_off_rounded,
+                        title: '失效规则已隐藏',
+                        actions: [
+                          StateActionButton(
+                            onPressed: () =>
+                                setState(() => _hideBroken = false),
+                            icon: Icons.visibility_rounded,
+                            text: '显示失效规则',
+                          ),
+                        ],
+                      )
+                    : const GeneralEmptyState(
+                        icon: Icons.search_off_rounded, title: '没有匹配的规则'),
           )
         else
           SliverPadding(
@@ -377,6 +562,53 @@ class _PluginViewPageState extends State<PluginViewPage> {
     ]);
   }
 
+  Widget _buildHealthCard() {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final broken = _pluginsWithHealth(_RuleHealthStatus.broken).length;
+    final fixable = _pluginsWithHealth(_RuleHealthStatus.fixable).length;
+    final ok = _health.length - broken - fixable;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('规则体检：正常 $ok 条 · 可更新修复 $fixable 条 · 失效 $broken 条',
+              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text('只查已装规则的结构、站点连通和仓库版本，不内置片源规则。',
+              style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (fixable > 0)
+              FilledButton.tonal(
+                onPressed: _checking || _updating ? null : _repairFixable,
+                child: Text('一键更新修复 $fixable 条'),
+              ),
+            if (broken > 0) ...[
+              FilledButton.tonal(
+                onPressed: () => setState(() => _hideBroken = !_hideBroken),
+                child: Text(_hideBroken ? '显示失效规则' : '隐藏失效规则'),
+              ),
+              FilledButton(
+                onPressed: _deleting ? null : _cleanBroken,
+                child: Text('一键清理失效 $broken 条'),
+              ),
+            ],
+            TextButton(
+              onPressed: _checking ? null : _checkHealth,
+              child: const Text('重新体检'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
   Widget _buildRow(
     Plugin plugin, {
     required int index,
@@ -428,8 +660,29 @@ class _PluginViewPageState extends State<PluginViewPage> {
             const SizedBox(width: 16),
             Expanded(
               child: RuleRowTitle(
-                  name: pluginDisplayName(name), subtitle: ruleHostOf(plugin.baseUrl)),
+                  name: pluginDisplayName(name),
+                  subtitle: [
+                    ruleHostOf(plugin.baseUrl),
+                    if (_health[pluginNameKey(name)] != null &&
+                        _health[pluginNameKey(name)]!.status !=
+                            _RuleHealthStatus.ok)
+                      _health[pluginNameKey(name)]!.reason,
+                  ].where((part) => part.isNotEmpty).join(' · ')),
             ),
+            if (_health[pluginNameKey(name)]?.status ==
+                _RuleHealthStatus.broken)
+              Tooltip(
+                message: '规则失效',
+                child: Icon(Icons.error_outline_rounded,
+                    size: 20, color: colors.error),
+              )
+            else if (_health[pluginNameKey(name)]?.status ==
+                _RuleHealthStatus.fixable)
+              Tooltip(
+                message: '可更新修复',
+                child: Icon(Icons.sync_rounded,
+                    size: 20, color: colors.primary),
+              ),
             if (_controller.validityTracker.isSearchValid(name))
               Tooltip(
                 message: '搜索通过',
