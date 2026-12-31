@@ -369,7 +369,7 @@ class _PopularPageState extends State<PopularPage> {
 
 /// 首页顶部沉浸大海报轮播（iOS 风格大圆角卡片）
 class _HeroPosterCarousel extends StatefulWidget {
-  const _HeroPosterCarousel({required this.items});
+  const _HeroPosterCarousel({super.key, required this.items});
   final List<BangumiItem> items;
   @override
   State<_HeroPosterCarousel> createState() => _HeroPosterCarouselState();

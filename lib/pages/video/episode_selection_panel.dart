@@ -544,23 +544,46 @@ class EpisodeSelectionPanelState extends State<EpisodeSelectionPanel>
         final last = index == itemCount - 1;
         return Padding(
           padding: EdgeInsets.only(bottom: last ? 0 : splitListRowGap),
-          child: SplitListOptionRow(
+          child: SplitListRow(
             key: ValueKey('list-ep-$_visibleRoad-$episode'),
-            badge: episode.toString().padLeft(2, '0'),
-            title: name,
-            subtitle: downloadLabel,
-            subtitleColor: status == DownloadStatus.failed
-                ? Theme.of(context).colorScheme.error
-                : null,
-            semanticsLabel:
-                downloadLabel == null ? name : '$name，$downloadLabel',
             first: index == 0,
             last: last,
             selected: selected,
-            trailing: status == null
-                ? null
-                : _EpisodeDownloadTrailing(status: status, download: download),
             onTap: () => widget.onEpisodeSelected(episode, _visibleRoad),
+            child: Semantics(
+              button: true,
+              selected: selected,
+              label: downloadLabel == null ? name : '$name，$downloadLabel',
+              child: Padding(
+                padding:
+                    const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12),
+                child: Row(children: [
+                  Text(episode.toString().padLeft(2, '0')),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name),
+                        if (downloadLabel != null)
+                          Text(
+                            downloadLabel,
+                            style: status == DownloadStatus.failed
+                                ? TextStyle(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .error)
+                                : null,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (status != null)
+                    _EpisodeDownloadTrailing(
+                        status: status, download: download),
+                ]),
+              ),
+            ),
           ),
         );
       },
