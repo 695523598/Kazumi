@@ -68,6 +68,22 @@ class SettingsKeys {
     true,
     group: SettingGroup.update,
   );
+  // 星漫：固定规则/线路（空 = 不固定，自动选最合适的）。
+  static const pinnedPluginName = SettingKey<String>(
+    'pinnedPluginName',
+    '',
+    group: SettingGroup.player,
+  );
+  static const pinnedRoadName = SettingKey<String>(
+    'pinnedRoadName',
+    '',
+    group: SettingGroup.player,
+  );
+  static const pinnedRoadIndex = SettingKey<int>(
+    'pinnedRoadIndex',
+    -1,
+    group: SettingGroup.player,
+  );
   static const alwaysOntop = SettingKey<bool>(
     _SettingBoxKey.alwaysOntop,
     false,
@@ -587,6 +603,9 @@ class SettingsKeys {
     searchEnhanceEnable,
     autoUpdate,
     checkPluginUpdateOnStartup,
+    pinnedPluginName,
+    pinnedRoadName,
+    pinnedRoadIndex,
     alwaysOntop,
     defaultPlaySpeed,
     defaultShortcutForwardPlaySpeed,

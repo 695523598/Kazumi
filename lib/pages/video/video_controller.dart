@@ -427,7 +427,10 @@ abstract class _VideoPageController with Store implements Disposable {
     int currentRoad = 0,
     int offset = 0,
     required PlayerController playerController,
+    Set<int>? triedRoads,
   }) async {
+    // 星漫：线路不对/播不了自动转别的线路，已试过的记下来不循环。
+    final tried = <int>{...?triedRoads, currentRoad};
     final session = _playbackSessions.begin();
     final selection = VideoEpisodeSelection(
       episode: episode,
@@ -457,7 +460,8 @@ abstract class _VideoPageController with Store implements Disposable {
     if (resolvedEpisode == null) {
       KazumiLogger().e(
           'VideoPageController: failed to resolve online episode. road=$currentRoad, episode=$episode');
-      _failLoading('集数解析失败');
+      await _tryNextRoad(episode, tried, offset, playerController,
+          failMessage: '集数解析失败');
       return;
     }
 
@@ -477,6 +481,50 @@ abstract class _VideoPageController with Store implements Disposable {
       resolvedEpisode: resolvedEpisode,
       session: session,
       playerController: playerController,
+      triedRoads: tried,
+    );
+  }
+
+  /// 这条线路播不了：自动换下一条没试过的线路播同一集，
+  /// 都试完才报失败。手动切换入口仍在播放旁边，不受影响。
+  Future<void> _tryNextRoad(
+    int episode,
+    Set<int> triedRoads,
+    int offset,
+    PlayerController playerController, {
+    required String failMessage,
+  }) async {
+    if (isOfflineMode || roadList.length < 2) {
+      _failLoading(failMessage);
+      return;
+    }
+    int? nextRoad;
+    var nextEpisode = episode;
+    // 先找集数够的线路（集数多的优先），再退而求其次用集数少的。
+    final order = List<int>.generate(roadList.length, (i) => i)
+      ..sort((a, b) =>
+          roadList[b].data.length.compareTo(roadList[a].data.length));
+    for (final i in order) {
+      if (triedRoads.contains(i) || roadList[i].data.isEmpty) continue;
+      nextRoad = i;
+      nextEpisode =
+          roadList[i].data.length >= episode ? episode : roadList[i].data.length;
+      break;
+    }
+    if (nextRoad == null) {
+      _failLoading(failMessage);
+      return;
+    }
+    final roadName = roadList[nextRoad].name.trim();
+    KazumiDialog.showToast(
+        message:
+            '这条线路播不了，自动换${roadName.isEmpty ? '线路 ${nextRoad + 1}' : roadName}');
+    await changeEpisode(
+      nextEpisode,
+      currentRoad: nextRoad,
+      offset: offset,
+      playerController: playerController,
+      triedRoads: triedRoads,
     );
   }
 
@@ -599,6 +647,7 @@ abstract class _VideoPageController with Store implements Disposable {
     required EpisodeRef resolvedEpisode,
     required AsyncSession session,
     required PlayerController playerController,
+    Set<int>? triedRoads,
   }) async {
     _videoSourceService ??= WebViewVideoSourceService();
 
@@ -662,20 +711,27 @@ abstract class _VideoPageController with Store implements Disposable {
         );
         unawaited(_loadPlaybackDanmaku(playerController, params, session));
       } else if (session.isActive) {
-        _playbackSessions.cancel();
+        await _tryNextRoad(resolvedEpisode.listIndex,
+            triedRoads ?? {resolvedEpisode.roadIndex}, offset,
+            playerController,
+            failMessage: '视频解析失败，请重试');
       }
     } on VideoSourceTimeoutException {
       if (session.isStale) {
         return;
       }
-      _failLoading('视频解析超时，请重试');
+      await _tryNextRoad(resolvedEpisode.listIndex,
+          triedRoads ?? {resolvedEpisode.roadIndex}, offset, playerController,
+          failMessage: '视频解析超时，请重试');
     } on VideoSourceCancelledException {
       KazumiLogger().i('VideoPageController: video URL resolution cancelled');
     } catch (e) {
       if (session.isStale) {
         return;
       }
-      _failLoading('视频解析失败：${e.toString()}');
+      await _tryNextRoad(resolvedEpisode.listIndex,
+          triedRoads ?? {resolvedEpisode.roadIndex}, offset, playerController,
+          failMessage: '视频解析失败：${e.toString()}');
     }
   }
 

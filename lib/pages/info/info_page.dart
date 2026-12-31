@@ -18,6 +18,7 @@ import 'package:kazumi/pages/info/info_controller.dart';
 import 'package:kazumi/pages/info/info_tabview.dart';
 import 'package:kazumi/pages/info/rating_review_dialog.dart';
 import 'package:kazumi/pages/info/source_sheet.dart';
+import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/platform/desktop_window_config.dart';
@@ -319,7 +320,150 @@ class _InfoPageState extends State<InfoPage>
     }
   }
 
-  void _startWatching() {
+  String get _pinnedLabel {
+    final plugin = GStorage.getSetting<String>(SettingsKeys.pinnedPluginName);
+    final roadName = GStorage.getSetting<String>(SettingsKeys.pinnedRoadName);
+    final roadIndex = GStorage.getSetting<int>(SettingsKeys.pinnedRoadIndex);
+    if (plugin.isEmpty && roadIndex < 0 && roadName.isEmpty) {
+      return '未固定 · 自动选最合适的';
+    }
+    final pluginLabel = plugin.isEmpty ? '自动规则' : pluginDisplayName(plugin);
+    final roadLabel = roadName.isNotEmpty
+        ? roadName
+        : (roadIndex >= 0 ? '线路 ${roadIndex + 1}' : '自动线路');
+    return '固定 $pluginLabel · $roadLabel';
+  }
+
+  /// 星漫：详情页上面自己选固定规则/线路，记住后下次优先用固定的，
+  /// 自动选择不会换掉；也可以随时改选或取消固定。
+  void _showPinnedSelector() {
+    showAdaptiveBottomSheet<void>(
+      context: context,
+      maxHeightFactor: 0.88,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final pinnedPlugin =
+                GStorage.getSetting<String>(SettingsKeys.pinnedPluginName);
+            final pinnedRoadIndex =
+                GStorage.getSetting<int>(SettingsKeys.pinnedRoadIndex);
+            final pinnedRoadName =
+                GStorage.getSetting<String>(SettingsKeys.pinnedRoadName);
+            void refresh() {
+              setSheetState(() {});
+              if (mounted) setState(() {});
+            }
+
+            Widget option(String title, String subtitle, bool selected,
+                VoidCallback onTap) {
+              return ListTile(
+                title: Text(title),
+                subtitle: Text(subtitle),
+                trailing: selected
+                    ? Icon(Icons.push_pin_rounded,
+                        color: Theme.of(sheetContext).colorScheme.primary)
+                    : const Icon(Icons.circle_outlined),
+                onTap: () {
+                  onTap();
+                  refresh();
+                },
+              );
+            }
+
+            return SafeArea(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+                      child: Text('固定规则 / 线路',
+                          style: TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold)),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: Text(
+                          '固定后按播放直接用固定的播，自动选择不会换掉；播不了会自动换别的线路。想换别的，在这里改选，或播放时在播放旁边手动切。',
+                          style: TextStyle(fontSize: 13)),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 8, 20, 0),
+                      child: Text('固定规则',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                    option('自动选择', '每次自动选最合适的规则', pinnedPlugin.isEmpty,
+                        () => GStorage.putSetting<String>(
+                            SettingsKeys.pinnedPluginName, '')),
+                    for (final plugin in widget.pluginsController.pluginList)
+                      option(
+                        pluginDisplayName(plugin.name),
+                        '固定用这个规则',
+                        pinnedPlugin == plugin.name,
+                        () => GStorage.putSetting<String>(
+                            SettingsKeys.pinnedPluginName, plugin.name),
+                      ),
+                    const Divider(height: 24),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 0, 20, 0),
+                      child: Text('固定线路',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                    option(
+                        '自动线路',
+                        '每次自动选最合适的线路',
+                        pinnedRoadIndex < 0 && pinnedRoadName.isEmpty,
+                        () {
+                          GStorage.putSetting<int>(
+                              SettingsKeys.pinnedRoadIndex, -1);
+                          GStorage.putSetting<String>(
+                              SettingsKeys.pinnedRoadName, '');
+                        }),
+                    for (var i = 0; i < 8; i++)
+                      option(
+                        '线路 ${i + 1}',
+                        i == pinnedRoadIndex && pinnedRoadName.isNotEmpty
+                            ? pinnedRoadName
+                            : '固定用第 ${i + 1} 条线路',
+                        pinnedRoadIndex == i,
+                        () {
+                          GStorage.putSetting<int>(
+                              SettingsKeys.pinnedRoadIndex, i);
+                          GStorage.putSetting<String>(
+                              SettingsKeys.pinnedRoadName, '');
+                        },
+                      ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () {
+                          GStorage.putSetting<String>(
+                              SettingsKeys.pinnedPluginName, '');
+                          GStorage.putSetting<int>(
+                              SettingsKeys.pinnedRoadIndex, -1);
+                          GStorage.putSetting<String>(
+                              SettingsKeys.pinnedRoadName, '');
+                          refresh();
+                        },
+                        icon: const Icon(Icons.push_pin_outlined),
+                        label: const Text('取消固定'),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _startWatching({bool directPlay = true}) {
     if (widget.pluginsController.pluginList.isEmpty) {
       KazumiDialog.showToast(
         message: '还没有规则，无法开始观看',
@@ -335,7 +479,8 @@ class _InfoPageState extends State<InfoPage>
     showAdaptiveBottomSheet<void>(
       context: context,
       maxHeightFactor: 0.88,
-      builder: (_) => SourceSheet(infoController: infoController),
+      builder: (_) => SourceSheet(
+          infoController: infoController, directPlay: directPlay),
     );
   }
 
@@ -564,7 +709,11 @@ class _InfoPageState extends State<InfoPage>
                                   bangumiItem: infoController.bangumiItem,
                                   isLoading: showBangumiInfoSkeleton,
                                   showRating: showRating,
-                                  onPlay: _startWatching,
+                                  onPlay: () => _startWatching(),
+                                  onEpisodes: () =>
+                                      _startWatching(directPlay: false),
+                                  pinnedLabel: _pinnedLabel,
+                                  onPinnedSelect: _showPinnedSelector,
                                   onPlayerSelect: _showPlayerSelector,
                                   playerLabel: _playerLabel,
                                 ),
@@ -775,6 +924,9 @@ class _XingYingDetailHeader extends StatelessWidget {
     required this.isLoading,
     required this.showRating,
     required this.onPlay,
+    required this.onEpisodes,
+    required this.pinnedLabel,
+    required this.onPinnedSelect,
     required this.onPlayerSelect,
     required this.playerLabel,
   });
@@ -783,6 +935,9 @@ class _XingYingDetailHeader extends StatelessWidget {
   final bool isLoading;
   final bool showRating;
   final VoidCallback onPlay;
+  final VoidCallback onEpisodes;
+  final String pinnedLabel;
+  final VoidCallback onPinnedSelect;
   final VoidCallback onPlayerSelect;
   final String playerLabel;
 
@@ -921,6 +1076,43 @@ class _XingYingDetailHeader extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 16),
+        // 固定规则/线路：详情页上面自己选，点开改选或取消固定
+        InkWell(
+          onTap: onPinnedSelect,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.push_pin_rounded,
+                    size: 16, color: Colors.white),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(pinnedLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(width: 4),
+                const Text('自己选',
+                    style: TextStyle(color: Colors.white70, fontSize: 13)),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 18, color: Colors.white70),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         // 星影式粉色渐变播放大钮居中
         FractionallySizedBox(
           widthFactor: 0.72,
@@ -969,7 +1161,7 @@ class _XingYingDetailHeader extends StatelessWidget {
         const SizedBox(height: 14),
         // 星影式选集行
         InkWell(
-          onTap: isLoading ? null : onPlay,
+          onTap: isLoading ? null : onEpisodes,
           child: const Row(
             children: [
               Icon(Icons.playlist_play_rounded, color: Colors.white),

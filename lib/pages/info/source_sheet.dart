@@ -25,6 +25,7 @@ import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/plugin/captcha_verification_service.dart';
 import 'package:kazumi/services/plugin/plugin_search_service.dart';
+import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/plugin/rule_engine_models.dart'
     show RuleCancelToken;
 import 'package:kazumi/utils/device.dart';
@@ -35,9 +36,14 @@ part 'source_captcha_flow.dart';
 part 'source_sheet_view.dart';
 
 class SourceSheet extends StatefulWidget {
-  const SourceSheet({super.key, required this.infoController});
+  const SourceSheet(
+      {super.key, required this.infoController, this.directPlay = false});
 
   final InfoController infoController;
+
+  /// 按播放直接播：不选线路，固定/自动选好直接进播放；
+  /// 只有播不了或用户点「手动选择」才露出规则列表。
+  final bool directPlay;
 
   @override
   State<SourceSheet> createState() => _SourceSheetState();
@@ -51,6 +57,10 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
   late final String _keyword;
   bool _autoPickCancelled = false;
   bool _autoPickDone = false;
+  late bool _showManualList = !widget.directPlay;
+
+  String get _pinnedPlugin =>
+      GStorage.getSetting<String>(SettingsKeys.pinnedPluginName);
   late final PluginSearchService _searchService;
   late final _SourceCaptchaFlow _captchaFlow;
 
@@ -75,6 +85,16 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
   /// 按片名匹配度/季号/是否特典剧场版/返回速度打分，选最高分直接播；
   /// 打开失败自动换下一个候选（最多试 3 个），都不行就留在列表手动选。
   Future<void> _autoPickBestSource(Future<void> searchDone) async {
+    final pinned = _pinnedPlugin;
+    if (pinned.isNotEmpty &&
+        !_pluginsController.pluginList
+            .any((plugin) => plugin.name == pinned)) {
+      // 固定规则不在了：不擅自换别的，露出列表让用户自己选。
+      KazumiDialog.showToast(
+          message: '固定规则 ${pluginDisplayName(pinned)} 不在了，请手动选一个');
+      if (mounted) setState(() => _showManualList = true);
+      return;
+    }
     var settled = false;
     unawaited(searchDone.whenComplete(() => settled = true));
     final startedAt = DateTime.now();
@@ -82,10 +102,14 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
       final elapsed = DateTime.now().difference(startedAt);
       final best = _rankedCandidates();
       final allSettled = settled ||
-          _pluginsController.pluginList.every((plugin) =>
-              (widget.infoController.pluginSearchStatus[plugin.name] ??
+          (pinned.isNotEmpty
+              ? (widget.infoController.pluginSearchStatus[pinned] ??
                       PluginSearchStatus.pending) !=
-                  PluginSearchStatus.pending);
+                  PluginSearchStatus.pending
+              : _pluginsController.pluginList.every((plugin) =>
+                  (widget.infoController.pluginSearchStatus[plugin.name] ??
+                          PluginSearchStatus.pending) !=
+                      PluginSearchStatus.pending));
       if (allSettled ||
           elapsed > const Duration(seconds: 8) ||
           (elapsed > const Duration(milliseconds: 2500) &&
@@ -97,15 +121,27 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
     }
     if (!mounted || _autoPickCancelled || _autoPickDone) return;
     final candidates = _rankedCandidates()
-        .where((candidate) => candidate.score >= 45)
+        .where((candidate) =>
+            candidate.score >= 45 &&
+            (pinned.isEmpty || candidate.pluginName == pinned))
         .take(3)
         .toList();
-    if (candidates.isEmpty) return;
+    if (candidates.isEmpty) {
+      if (pinned.isNotEmpty) {
+        // 固定规则没找到：自动选择不覆盖固定，露出列表手动选。
+        KazumiDialog.showToast(
+            message: '固定规则 ${pluginDisplayName(pinned)} 没找到，请手动选一个');
+      }
+      if (mounted) setState(() => _showManualList = true);
+      return;
+    }
     _autoPickDone = true;
     for (final candidate in candidates) {
       if (!mounted || _autoPickCancelled) return;
       KazumiDialog.showToast(
-          message: '已自动选择最合适的源：${candidate.pluginName}');
+          message: pinned.isNotEmpty
+              ? '已用固定规则：${pluginDisplayName(candidate.pluginName)}'
+              : '已自动选择最合适的源：${pluginDisplayName(candidate.pluginName)}');
       final opened = await _openSearchItem(
           candidate.pluginName, candidate.item,
           auto: true);
@@ -113,7 +149,8 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
     }
     _autoPickDone = false;
     if (mounted) {
-      KazumiDialog.showToast(message: '自动选择的源打不开，请手动选一个');
+      setState(() => _showManualList = true);
+      KazumiDialog.showToast(message: '这个源打不开，请手动选一个');
     }
   }
 
@@ -307,7 +344,7 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
             plugin.queryChapterRoads(searchItem.src, cancelToken: cancelToken),
       );
       if (roads.isEmpty) throw ChapterErrorException(plugin.name);
-      final bestRoad = _bestRoadIndex(roads);
+      final bestRoad = _roadIndexFor(plugin.name, roads);
       opened = true;
       task.withContext((context) => context.pushNamed(
             '/video/',
@@ -327,6 +364,46 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
       }
     });
     return opened;
+  }
+
+  /// 固定线路优先：按记住的线路名对上，其次按第几条；
+  /// 对不上才自动选最合适的。手动换了别的规则时不套固定线路。
+  int _roadIndexFor(String pluginName, List<Road> roads) {
+    final pinned = _pinnedPlugin;
+    if (pinned.isNotEmpty && pinned != pluginName) {
+      return _bestRoadIndex(roads);
+    }
+    final pinnedRoadName =
+        GStorage.getSetting<String>(SettingsKeys.pinnedRoadName);
+    final pinnedRoadIndex =
+        GStorage.getSetting<int>(SettingsKeys.pinnedRoadIndex);
+    int? chosen;
+    if (pinnedRoadName.isNotEmpty) {
+      final wanted = _normalizeTitle(pinnedRoadName);
+      for (var i = 0; i < roads.length; i++) {
+        if (roads[i].data.isEmpty) continue;
+        final name = _normalizeTitle(roads[i].name);
+        if (name.isNotEmpty &&
+            (name == wanted || name.contains(wanted) || wanted.contains(name))) {
+          chosen = i;
+          break;
+        }
+      }
+    }
+    if (chosen == null &&
+        pinnedRoadIndex >= 0 &&
+        pinnedRoadIndex < roads.length &&
+        roads[pinnedRoadIndex].data.isNotEmpty) {
+      chosen = pinnedRoadIndex;
+    }
+    if (chosen == null) return _bestRoadIndex(roads);
+    // 记住这条线路的真名，下次详情页直接显示、按名对上。
+    if (roads[chosen].name.trim().isNotEmpty) {
+      GStorage.putSetting<String>(
+          SettingsKeys.pinnedRoadName, roads[chosen].name.trim());
+      GStorage.putSetting<int>(SettingsKeys.pinnedRoadIndex, chosen);
+    }
+    return chosen;
   }
 
   void _showAliasPicker(String pluginName) {
@@ -357,7 +434,50 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
       );
 
   @override
-  Widget build(BuildContext context) => Observer(
+  Widget build(BuildContext context) {
+    if (widget.directPlay && !_showManualList) {
+      final pinned = _pinnedPlugin;
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(
+                pinned.isNotEmpty
+                    ? '正在用固定规则 ${pluginDisplayName(pinned)} 直接播放…'
+                    : '正在自动选择最合适的规则直接播放…',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 15),
+              ),
+              const SizedBox(height: 8),
+              const Text('不用选线路，播不了会自动换别的线路',
+                  style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      _autoPickCancelled = true;
+                      setState(() => _showManualList = true);
+                    },
+                    child: const Text('手动选择'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Observer(
         builder: (context) {
           // Snapshot observable values here; lazy list builders are not tracked.
           final groupsByName = {
@@ -398,4 +518,5 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
           );
         },
       );
+  }
 }
