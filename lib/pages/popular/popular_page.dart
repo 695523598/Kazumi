@@ -29,8 +29,10 @@ class _PopularPageState extends State<PopularPage> {
   late final ScrollController scrollController;
   PopularController get popularController => widget.controller;
 
-  // 星影榜单式：每个分类一行横排同类动漫
-  static const _rowTags = ['日常', '校园', '恋爱', '奇幻', '热血', '异世界', '搞笑', '悬疑'];
+  // 星影榜单式：每个分类一行横排同类动漫（国漫放推荐下面第一行）
+  static const _rowTags = ['国漫', '日常', '校园', '恋爱', '奇幻', '热血', '异世界', '搞笑', '悬疑'];
+  // 行标题到 Bangumi 查询标签：国漫走「中国」标签（和国漫排行榜一样）
+  static const _rowQueryTags = {'国漫': '中国'};
   final Map<String, List<BangumiItem>> _rowItems = {};
   bool _rowsLoading = false;
 
@@ -41,11 +43,12 @@ class _PopularPageState extends State<PopularPage> {
       if (!mounted) break;
       if (_rowItems.containsKey(tag)) continue;
       try {
+        final queryTag = _rowQueryTags[tag] ?? tag;
         final result =
             BangumiAcceleration.current == BangumiAcceleration.mirror
                 ? await BangumiApi.getBangumiMirrorPopularSubjects(
-                    tag: tag, limit: 12)
-                : await BangumiApi.getBangumiList(rank: 1, tag: tag);
+                    tag: queryTag, limit: 12)
+                : await BangumiApi.getBangumiList(rank: 1, tag: queryTag);
         if (!mounted) break;
         if (result.isNotEmpty) {
           setState(() => _rowItems[tag] = result.take(12).toList());
@@ -135,7 +138,7 @@ class _PopularPageState extends State<PopularPage> {
                     _CategoryRow(
                       title: tag,
                       items: _rowItems[tag]!,
-                      onMore: () => _selectTag(tag),
+                      onMore: () => _selectTag(_rowQueryTags[tag] ?? tag),
                     ),
                 if (_rowItems.isEmpty && popularController.trendList.isEmpty)
                   const Padding(
