@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:label="Kazumi"
+        android:label="星漫"
         android:name="${applicationName}"
         android:usesCleartextTraffic="true"
         android:requestLegacyExternalStorage="true"
@@ -43,6 +43,8 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="kazumi" android:host="bangumi"/>
                 <data android:scheme="kazumi" android:host="search"/>
+                <data android:scheme="xingman" android:host="bangumi"/>
+                <data android:scheme="xingman" android:host="search"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

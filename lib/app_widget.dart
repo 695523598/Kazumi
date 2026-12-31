@@ -187,7 +187,7 @@ class _AppWidgetState extends State<AppWidget>
     final ThemeProvider themeProvider = context.watch<ThemeProvider>();
 
     return MaterialApp.router(
-      title: "Kazumi",
+      title: "星漫",
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [
         Locale.fromSubtags(
