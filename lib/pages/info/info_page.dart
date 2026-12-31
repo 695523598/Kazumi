@@ -13,11 +13,15 @@ import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/widget/collect_button.dart';
 import 'package:kazumi/bean/widget/embedded_native_control_area.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
+import 'package:kazumi/modules/characters/character_item.dart';
 import 'package:kazumi/pages/info/info_actions_menu.dart';
 import 'package:kazumi/pages/info/info_controller.dart';
 import 'package:kazumi/pages/info/info_tabview.dart';
 import 'package:kazumi/pages/info/rating_review_dialog.dart';
+import 'package:kazumi/modules/roads/road_module.dart';
 import 'package:kazumi/pages/info/source_sheet.dart';
+import 'package:kazumi/pages/video/video_playback_args.dart';
+import 'package:kazumi/services/plugin/plugin_search_service.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/logging/logger.dart';
@@ -67,6 +71,14 @@ class _InfoPageState extends State<InfoPage>
   bool staffQueryTimeout = false;
   bool staffIsEmpty = false;
   bool _showBangumiInfoSkeleton = false;
+  // 详情页线路/选集（后台搜固定/自动规则拿到真线路集数后显示）
+  List<Road> _detailRoads = const [];
+  Plugin? _detailPlugin;
+  String _detailTitle = '';
+  String _detailSrc = '';
+  int _detailRoad = 0;
+  bool _detailRoadsLoading = false;
+  bool _detailRoadsFailed = false;
 
   bool get _isShowingBangumiInfoSkeleton =>
       infoController.isLoading || _showBangumiInfoSkeleton;
@@ -238,6 +250,7 @@ class _InfoPageState extends State<InfoPage>
       if (!mounted) return;
       loadCharacters();
       loadStaff();
+      unawaited(_loadDetailRoads());
     });
     infoTabController = TabController(length: _infoTabs.length, vsync: this);
     showRating = GStorage.getSetting(SettingsKeys.showRating);
@@ -318,6 +331,171 @@ class _InfoPageState extends State<InfoPage>
         });
       }
     }
+  }
+
+
+  /// 详情页后台拿真线路/选集：固定规则优先，没固定自动选最合适的，
+  /// 拿到后线路横排和选集卡片直接显示，点卡片播那一集。
+  Future<void> _loadDetailRoads() async {
+    if (_detailRoadsLoading || widget.pluginsController.pluginList.isEmpty) {
+      return;
+    }
+    setState(() {
+      _detailRoadsLoading = true;
+      _detailRoadsFailed = false;
+    });
+    final item = infoController.bangumiItem;
+    final keyword = item.nameCn.isEmpty ? item.name : item.nameCn;
+    final pinned =
+        GStorage.getSetting<String>(SettingsKeys.pinnedPluginName);
+    final service = PluginSearchService(
+      infoController: infoController,
+      pluginsController: widget.pluginsController,
+    );
+    try {
+      if (pinned.isNotEmpty &&
+          widget.pluginsController.pluginList
+              .any((plugin) => plugin.name == pinned)) {
+        await service.querySource(keyword, pinned)
+            .timeout(const Duration(seconds: 10));
+      } else {
+        await service.queryAllSource(keyword)
+            .timeout(const Duration(seconds: 10));
+      }
+    } catch (_) {
+      // 超时也用已经搜到的结果
+    }
+    service.cancel();
+    if (!mounted) return;
+    // 按片名对上程度选结果，固定规则只用固定的。
+    final targets = <String>{item.nameCn, item.name, ...item.alias}
+        .where((name) => name.trim().isNotEmpty)
+        .toList();
+    String norm(String text) => text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s\-_:：·・.,，。!！?？~～/\|()（）\[\]【】]'), '');
+    ({String pluginName, String title, String src, double score})? best;
+    for (final response in infoController.pluginSearchResponseList) {
+      if (pinned.isNotEmpty && response.pluginName != pinned) continue;
+      for (final result in response.data) {
+        final name = norm(result.name);
+        var score = 0.0;
+        for (final target in targets) {
+          final wanted = norm(target);
+          if (name == wanted) {
+            score = 100;
+          } else if (name.startsWith(wanted)) {
+            score = score < 86 ? 86 : score;
+          } else if (name.contains(wanted)) {
+            score = score < 76 ? 76 : score;
+          }
+        }
+        if (best == null || score > best.score) {
+          best = (
+            pluginName: response.pluginName,
+            title: result.name,
+            src: result.src,
+            score: score
+          );
+        }
+      }
+    }
+    if (best == null || best.score < 45) {
+      if (mounted) {
+        setState(() {
+          _detailRoadsLoading = false;
+          _detailRoadsFailed = true;
+        });
+      }
+      return;
+    }
+    try {
+      final plugin = widget.pluginsController.pluginList
+          .firstWhere((plugin) => plugin.name == best!.pluginName);
+      final roads = await plugin.queryChapterRoads(best.src);
+      if (!mounted) return;
+      if (roads.isEmpty) {
+        setState(() {
+          _detailRoadsLoading = false;
+          _detailRoadsFailed = true;
+        });
+        return;
+      }
+      // 固定线路优先，其次集数最多的线路。
+      var road = 0;
+      final pinnedRoadName =
+          GStorage.getSetting<String>(SettingsKeys.pinnedRoadName);
+      final pinnedRoadIndex =
+          GStorage.getSetting<int>(SettingsKeys.pinnedRoadIndex);
+      var matched = false;
+      if (pinnedRoadName.isNotEmpty) {
+        for (var i = 0; i < roads.length; i++) {
+          if (roads[i].data.isNotEmpty &&
+              norm(roads[i].name) == norm(pinnedRoadName)) {
+            road = i;
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (!matched &&
+          pinnedRoadIndex >= 0 &&
+          pinnedRoadIndex < roads.length &&
+          roads[pinnedRoadIndex].data.isNotEmpty) {
+        road = pinnedRoadIndex;
+        matched = true;
+      }
+      if (!matched) {
+        for (var i = 0; i < roads.length; i++) {
+          if (roads[i].data.length > roads[road].data.length) road = i;
+        }
+      }
+      setState(() {
+        _detailRoads = roads;
+        _detailPlugin = plugin;
+        _detailTitle = best!.title;
+        _detailSrc = best.src;
+        _detailRoad = road;
+        _detailRoadsLoading = false;
+      });
+    } catch (e) {
+      KazumiLogger().w('InfoPage: failed to load detail roads', error: e);
+      if (mounted) {
+        setState(() {
+          _detailRoadsLoading = false;
+          _detailRoadsFailed = true;
+        });
+      }
+    }
+  }
+
+  void _playDetailEpisode(int episode) {
+    final plugin = _detailPlugin;
+    if (plugin == null || _detailRoads.isEmpty) {
+      _startWatching();
+      return;
+    }
+    context.pushNamed(
+      '/video/',
+      arguments: OnlineVideoPlaybackArgs(
+        bangumiItem: infoController.bangumiItem,
+        plugin: plugin,
+        title: _detailTitle,
+        src: _detailSrc,
+        roads: _detailRoads,
+        initialRoad: _detailRoad,
+        initialEpisode: episode,
+      ),
+    );
+  }
+
+  void _selectDetailRoad(int road) {
+    if (road < 0 || road >= _detailRoads.length) return;
+    setState(() => _detailRoad = road);
+    // 手动切的线路记住，下次固定用这条。
+    GStorage.putSetting<int>(SettingsKeys.pinnedRoadIndex, road);
+    GStorage.putSetting<String>(
+        SettingsKeys.pinnedRoadName, _detailRoads[road].name.trim());
   }
 
   String get _pinnedLabel {
@@ -672,9 +850,10 @@ class _InfoPageState extends State<InfoPage>
                 toolbarHeight: kToolbarHeight + topOffset,
                 stretch: true,
                 centerTitle: false,
-                // 海报不要太大：头高 720 收至 540，播放钮/选集一屏可见。
+                // 照截图尺寸：沉浸海报占上半屏，下面艺术字/评分/播放/
+                // 简介/线路/选集卡片/演员阵容一整页往下排。
                 expandedHeight:
-                    540 + kTextTabBarHeight + kToolbarHeight + topOffset,
+                    1080 + kTextTabBarHeight + kToolbarHeight + topOffset,
                 collapsedHeight: kTextTabBarHeight +
                     kToolbarHeight +
                     MediaQuery.paddingOf(context).top +
@@ -709,11 +888,21 @@ class _InfoPageState extends State<InfoPage>
                                   bangumiItem: infoController.bangumiItem,
                                   isLoading: showBangumiInfoSkeleton,
                                   showRating: showRating,
-                                  onPlay: () => _startWatching(),
+                                  onPlay: () => _detailRoads.isEmpty ? _startWatching() : _playDetailEpisode(1),
                                   onEpisodes: () =>
                                       _startWatching(directPlay: false),
                                   pinnedLabel: _pinnedLabel,
                                   onPinnedSelect: _showPinnedSelector,
+                                  detailRoads: _detailRoads,
+                                  detailRoad: _detailRoad,
+                                  detailRoadsLoading: _detailRoadsLoading,
+                                  detailRoadsFailed: _detailRoadsFailed,
+                                  onRoadSelect: _selectDetailRoad,
+                                  onEpisodePlay: _playDetailEpisode,
+                                  onRetryRoads: () =>
+                                      unawaited(_loadDetailRoads()),
+                                  characterList:
+                                      infoController.characterList.toList(),
                                   onPlayerSelect: _showPlayerSelector,
                                   playerLabel: _playerLabel,
                                 ),
@@ -916,8 +1105,9 @@ class _InfoHeaderBackground extends StatelessWidget {
   }
 }
 
-/// 星影式详情页头：海报左、标题/元信息/评分标右，
-/// 标签在海报下面整行胶囊，底部大播放钮 + 播放器选择。
+/// 照截图的详情页：沉浸式大海报全屏、艺术字在海报下部、评分行、
+/// 粉色播放大钮、图标行（只放真功能）、简介、线路横排在选集上面、
+/// 选集卡片、演员阵容圆头像。没有现成功能的图标不造假。
 class _XingYingDetailHeader extends StatelessWidget {
   const _XingYingDetailHeader({
     required this.bangumiItem,
@@ -927,6 +1117,14 @@ class _XingYingDetailHeader extends StatelessWidget {
     required this.onEpisodes,
     required this.pinnedLabel,
     required this.onPinnedSelect,
+    required this.detailRoads,
+    required this.detailRoad,
+    required this.detailRoadsLoading,
+    required this.detailRoadsFailed,
+    required this.onRoadSelect,
+    required this.onEpisodePlay,
+    required this.onRetryRoads,
+    required this.characterList,
     required this.onPlayerSelect,
     required this.playerLabel,
   });
@@ -938,42 +1136,39 @@ class _XingYingDetailHeader extends StatelessWidget {
   final VoidCallback onEpisodes;
   final String pinnedLabel;
   final VoidCallback onPinnedSelect;
+  final List<Road> detailRoads;
+  final int detailRoad;
+  final bool detailRoadsLoading;
+  final bool detailRoadsFailed;
+  final ValueChanged<int> onRoadSelect;
+  final ValueChanged<int> onEpisodePlay;
+  final VoidCallback onRetryRoads;
+  final List<CharacterItem> characterList;
   final VoidCallback onPlayerSelect;
   final String playerLabel;
-
-  static const List<Color> _tagColors = <Color>[
-    Color(0xFF5B8DEF),
-    Color(0xFFFF7A93),
-    Color(0xFF2FBF9B),
-    Color(0xFFFFA53B),
-    Color(0xFF9B7BFF),
-    Color(0xFF38B6D3),
-    Color(0xFFFF6B6B),
-    Color(0xFF7BC950),
-  ];
 
   @override
   Widget build(BuildContext context) {
     final title =
         bangumiItem.nameCn == '' ? bangumiItem.name : bangumiItem.nameCn;
+    final screenHeight = MediaQuery.sizeOf(context).height;
     final metaParts = <String>[
       if (bangumiItem.ratingScore > 0)
         '★ ${bangumiItem.ratingScore.toStringAsFixed(1)}',
       if (bangumiItem.airDate != '') bangumiItem.airDate,
       if (bangumiItem.rank > 0) '排名 #${bangumiItem.rank}',
-      if (bangumiItem.votes > 0) '评分人数', '${bangumiItem.votes}',
     ];
-    final tags = bangumiItem.tags
-        .where((t) => t.name.trim().isNotEmpty)
-        .take(8)
-        .toList();
+    final road = detailRoads.isNotEmpty &&
+            detailRoad >= 0 &&
+            detailRoad < detailRoads.length
+        ? detailRoads[detailRoad]
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 沉浸大图留白（海报不要太大）：内容压在下部
-        const SizedBox(height: 56),
-        // 艺术字标题
+        // 沉浸海报占上半屏，艺术字压在海报下部
+        SizedBox(height: screenHeight * 0.40),
         ShaderMask(
           shaderCallback: (bounds) => const LinearGradient(
             begin: Alignment.topLeft,
@@ -990,7 +1185,7 @@ class _XingYingDetailHeader extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 30,
+              fontSize: 34,
               height: 1.15,
               fontWeight: FontWeight.w900,
               fontStyle: FontStyle.italic,
@@ -1007,22 +1202,22 @@ class _XingYingDetailHeader extends StatelessWidget {
           ),
         ),
         if (metaParts.isNotEmpty) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
             metaParts.join(' | '),
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontSize: 13),
+            style: const TextStyle(color: Colors.white, fontSize: 14),
           ),
         ],
-        // 评分标：渐变玻璃，海报下面整行
+        // 评分行：只有真数据（Bangumi/TOP/评分人数），不造假 IMDb 等
         if ((showRating && bangumiItem.ratingScore > 0) ||
             bangumiItem.rank > 0 ||
             bangumiItem.votes > 0) ...[
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Wrap(
             alignment: WrapAlignment.center,
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               if (showRating && bangumiItem.ratingScore > 0)
                 _ratingBadge(
@@ -1042,80 +1237,10 @@ class _XingYingDetailHeader extends StatelessWidget {
             ],
           ),
         ],
-        // 标签：海报下面整行，不压海报
-        if (tags.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (var i = 0; i < tags.length; i++)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _tagColors[i % _tagColors.length]
-                        .withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: _tagColors[i % _tagColors.length]
-                          .withValues(alpha: 0.45),
-                    ),
-                  ),
-                  child: Text(
-                    tags[i].name,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: _tagColors[i % _tagColors.length],
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 16),
-        // 固定规则/线路：详情页上面自己选，点开改选或取消固定
-        InkWell(
-          onTap: onPinnedSelect,
-          borderRadius: BorderRadius.circular(999),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.35)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.push_pin_rounded,
-                    size: 16, color: Colors.white),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(pinnedLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600)),
-                ),
-                const SizedBox(width: 4),
-                const Text('自己选',
-                    style: TextStyle(color: Colors.white70, fontSize: 13)),
-                const Icon(Icons.chevron_right_rounded,
-                    size: 18, color: Colors.white70),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        // 星影式粉色渐变播放大钮居中
+        const SizedBox(height: 18),
+        // 粉色播放大钮：按播放直接播，不选线路
         FractionallySizedBox(
-          widthFactor: 0.72,
+          widthFactor: 0.86,
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: const LinearGradient(
@@ -1130,23 +1255,31 @@ class _XingYingDetailHeader extends StatelessWidget {
                 backgroundColor: Colors.transparent,
                 shadowColor: Colors.transparent,
                 foregroundColor: const Color(0xFF6B1039),
-                minimumSize: const Size.fromHeight(56),
+                minimumSize: const Size.fromHeight(58),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(999)),
                 textStyle:
-                    const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
             ),
           ),
         ),
-        TextButton.icon(
-          onPressed: onPlayerSelect,
-          icon: const Icon(Icons.tune_rounded, size: 16, color: Colors.white70),
-          label: Text(playerLabel,
-              style: const TextStyle(color: Colors.white70, fontSize: 13)),
+        const SizedBox(height: 16),
+        // 图标行：只放真功能（固定规则/播放器/选集），不造假音乐投屏
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            _iconAction(Icons.push_pin_outlined, '固定规则', onPinnedSelect),
+            _iconAction(Icons.tune_rounded, '播放器', onPlayerSelect),
+            _iconAction(
+                Icons.playlist_play_rounded, '选集', isLoading ? null : onEpisodes),
+          ],
         ),
+        const SizedBox(height: 4),
+        Text(playerLabel,
+            style: const TextStyle(color: Colors.white54, fontSize: 11)),
         if (bangumiItem.summary.isNotEmpty) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 18),
           Align(
             alignment: Alignment.centerLeft,
             child: Text(
@@ -1154,29 +1287,326 @@ class _XingYingDetailHeader extends StatelessWidget {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                  color: Colors.white, fontSize: 14, height: 1.45),
+                  color: Colors.white, fontSize: 15, height: 1.5),
             ),
           ),
         ],
-        const SizedBox(height: 14),
-        // 星影式选集行
-        InkWell(
-          onTap: isLoading ? null : onEpisodes,
-          child: const Row(
-            children: [
-              Icon(Icons.playlist_play_rounded, color: Colors.white),
-              SizedBox(width: 8),
-              Text('选集',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700)),
-              Spacer(),
-              Icon(Icons.chevron_right_rounded, color: Colors.white70),
-            ],
+        const SizedBox(height: 18),
+        // 线路横排（选集上面）：左边规则胶囊，右边线路名，选中下划线
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                InkWell(
+                  onTap: onPinnedSelect,
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 180),
+                          child: Text(pinnedLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  fontStyle: FontStyle.italic)),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.swap_horiz_rounded,
+                            size: 18, color: Colors.white70),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 18),
+                if (detailRoads.isNotEmpty)
+                  for (var i = 0; i < detailRoads.length; i++) ...[
+                    _roadTab(
+                      detailRoads[i].name.trim().isEmpty
+                          ? '线路 ${i + 1}'
+                          : detailRoads[i].name.trim(),
+                      i == detailRoad,
+                      () => onRoadSelect(i),
+                    ),
+                    const SizedBox(width: 22),
+                  ]
+                else
+                  _roadTab(
+                      detailRoadsLoading ? '线路加载中…' : '自动线路', true, null),
+              ],
+            ),
           ),
         ),
+        const SizedBox(height: 20),
+        // 选集标题行
+        Row(
+          children: [
+            const Icon(Icons.playlist_play_rounded,
+                color: Colors.white, size: 26),
+            const SizedBox(width: 8),
+            const Text('选集',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700)),
+            const Spacer(),
+            InkWell(
+              onTap: isLoading ? null : onEpisodes,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.grid_view_rounded,
+                      color: Colors.white70, size: 20),
+                  SizedBox(width: 4),
+                  Text('全部',
+                      style: TextStyle(color: Colors.white, fontSize: 15)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // 选集卡片：真集数，点卡片直接播那一集
+        if (road != null && road.data.isNotEmpty)
+          SizedBox(
+            height: 150,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: road.data.length.clamp(0, 30),
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final label = index < road.identifier.length &&
+                        road.identifier[index].trim().isNotEmpty
+                    ? road.identifier[index].trim()
+                    : '第${index + 1}集';
+                return _episodeCard(context, index, label);
+              },
+            ),
+          )
+        else
+          InkWell(
+            onTap: detailRoadsFailed ? onRetryRoads : onEpisodes,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 22),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text(
+                detailRoadsLoading
+                    ? '正在加载线路和选集…'
+                    : (detailRoadsFailed ? '线路没加载出来，点这里重试' : '点这里选集播放'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 14),
+              ),
+            ),
+          ),
+        // 演员阵容：角色圆头像横滑
+        if (characterList.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Row(
+              children: [
+                Icon(Icons.badge_outlined, color: Colors.white, size: 24),
+                SizedBox(width: 8),
+                Text('演员阵容',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 128,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: characterList.length.clamp(0, 20),
+              separatorBuilder: (_, __) => const SizedBox(width: 16),
+              itemBuilder: (context, index) {
+                final c = characterList[index];
+                final actor =
+                    c.actorList.isNotEmpty ? c.actorList.first.name : '';
+                return SizedBox(
+                  width: 84,
+                  child: Column(
+                    children: [
+                      ClipOval(
+                        child: NetworkImgLayer(
+                          src: c.avator.grid.isNotEmpty
+                              ? c.avator.grid
+                              : c.avator.medium,
+                          width: 84,
+                          height: 84,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        c.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600),
+                      ),
+                      if (actor.isNotEmpty)
+                        Text(
+                          'CV $actor',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Colors.white60, fontSize: 11),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
       ],
+    );
+  }
+
+  Widget _iconAction(IconData icon, String label, VoidCallback? onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 28),
+            const SizedBox(height: 6),
+            Text(label,
+                style: const TextStyle(color: Colors.white, fontSize: 13)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _roadTab(String label, bool selected, VoidCallback? onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.white : Colors.white60,
+              fontSize: 16,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            width: 36,
+            height: 3,
+            decoration: BoxDecoration(
+              color: selected ? Colors.white : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _episodeCard(BuildContext context, int index, String label) {
+    final width = MediaQuery.sizeOf(context).width * 0.46;
+    return InkWell(
+      onTap: () => onEpisodePlay(index + 1),
+      borderRadius: BorderRadius.circular(16),
+      child: SizedBox(
+        width: width,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: NetworkImgLayer(
+                    src: bangumiItem.images['large'] ?? '',
+                    width: width,
+                    height: 104,
+                  ),
+                ),
+                if (index == 0) ...[
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                            color: const Color(0xFFFF8FAB), width: 2),
+                      ),
+                    ),
+                  ),
+                  const Positioned(
+                    top: 10,
+                    right: 10,
+                    child: CircleAvatar(
+                      radius: 20,
+                      backgroundColor: Colors.white,
+                      child: Icon(Icons.play_arrow_rounded,
+                          color: Colors.black, size: 24),
+                    ),
+                  ),
+                ],
+                Positioned(
+                  left: 10,
+                  bottom: 8,
+                  child: Text(
+                    '第${index + 1}集',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      shadows: [
+                        Shadow(color: Colors.black, blurRadius: 8),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: index == 0
+                    ? const Color(0xFFFF8FAB)
+                    : Colors.white,
+                fontSize: 14,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1199,41 +1629,20 @@ class _XingYingDetailHeader extends StatelessWidget {
           ),
         ],
       ),
-      child: Stack(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // 上半截白色反光带，玻璃感
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(999),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.white.withValues(alpha: 0.38),
-                    Colors.white.withValues(alpha: 0.0),
-                  ],
-                  stops: const [0, 0.55],
-                ),
-              ),
-            ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(label,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold)),
-              const SizedBox(width: 5),
-              Text(value,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold)),
-            ],
-          ),
+          Text(label,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(width: 5),
+          Text(value,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold)),
         ],
       ),
     );

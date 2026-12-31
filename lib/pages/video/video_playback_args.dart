@@ -20,6 +20,7 @@ class OnlineVideoPlaybackArgs extends VideoPlaybackArgs {
     required this.src,
     required this.roads,
     this.initialRoad = 0,
+    this.initialEpisode = 1,
   });
 
   final Plugin plugin;
@@ -29,6 +30,9 @@ class OnlineVideoPlaybackArgs extends VideoPlaybackArgs {
 
   /// 星漫自动选择的最合适线路（无观看进度时从这条线开始播）。
   final int initialRoad;
+
+  /// 详情页选集卡片点进来的集数。
+  final int initialEpisode;
 }
 
 class OfflineVideoPlaybackArgs extends VideoPlaybackArgs {

@@ -170,7 +170,11 @@ abstract class _VideoPageController with Store implements Disposable {
         initialRoad = args.roads.isEmpty
             ? 0
             : args.initialRoad.clamp(0, args.roads.length - 1);
-        resetEpisodeState(episode: 1, road: initialRoad);
+        final roadLength =
+            args.roads.isEmpty ? 1 : args.roads[initialRoad].data.length;
+        resetEpisodeState(
+            episode: args.initialEpisode.clamp(1, roadLength < 1 ? 1 : roadLength),
+            road: initialRoad);
       case OfflineVideoPlaybackArgs():
         _initForOfflinePlayback(
           bangumiItem: args.bangumiItem,
